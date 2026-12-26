@@ -130,6 +130,26 @@ describe("checkinOverview / checkinAll 覆盖插件渠道", () => {
     }
   });
 
+  it("checkinAll(true) 清 modelscope 旧冷却；dry-run 不清", async () => {
+    const { panel, ctx } = await makeHost({ provider: "workbuddy-ai", statusOutcome: "claimed" });
+    try {
+      const endpointId = "modelscope/deepseek-ai/DeepSeek-V4.1-Flash-1017@modelscope/modelscope-0";
+      ctx.router.health.note(endpointId, {
+        ok: false,
+        kind: "quota_exhausted",
+        error: "insufficient balance",
+        until: Date.now() / 1000 + 600,
+      });
+      expect(ctx.router.health.known(endpointId)).toBe(true);
+      await panel.checkinAll(false);
+      expect(ctx.router.health.known(endpointId)).toBe(true);
+      await panel.checkinAll(true);
+      expect(ctx.router.health.known(endpointId)).toBe(false);
+    } finally {
+      ctx.db.close();
+    }
+  });
+
   it("插件没有 auth.checkin 钩子 → 概览不出行、全部签到不摆失败行（能力缺失 ≠ 失败）", async () => {
     const { panel, pluginCheckin, ctx } = await makeHost({ provider: "workrally", supported: false });
     try {

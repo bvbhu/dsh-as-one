@@ -1254,6 +1254,17 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
         }
       }
 
+      // 2026-12-27 用户定案：modelscope 的 Magicube 签到由外部流程完成；真签到
+      // 批次结束时清掉该渠道旧的端点冷却，避免补回额度后仍被旧 cooldown 挡着。
+      // dry-run 不动；codearts 在其 checkinClaim 成功后单独解冻。
+      if (confirmOn) {
+        try {
+          ctx.router?.thawProvider?.("modelscope");
+        } catch {
+          /* 清冷却失败不影响签到结果 */
+        }
+      }
+
       // ⚠️ 真签到动作后必须打掉日缓存(2026-11-07 缓存引入):否则下面重读
       // 拿到的还是「签之前」的缓存,「签完还显示未签」就回来了。
       // confirm=false 的 dry-run 没改任何状态,但重读一次也无妨(它会把新结果

@@ -1896,3 +1896,24 @@ describe("冷却持久化(HealthRegistry × CooldownStore)", () => {
 function viWarn() {
   return vi.spyOn(console, "warn").mockImplementation(() => {});
 }
+
+describe("thawProvider：签到补回额度后按渠道清冷却（2026-12-27）", () => {
+  it("只清指定 provider 的端点，不影响其它渠道", () => {
+    const { router, clock } = makeRouter();
+    const until = clock.wallNow() + 600;
+    router.health.note("codearts/m@codearts/u", { ok: false, kind: "quota_exhausted", error: "积分耗尽", until });
+    router.health.note("codearts/n@codearts/u", { ok: false, kind: "quota_exhausted", error: "积分耗尽", until });
+    router.health.note("modelscope/m@modelscope/modelscope-0", { ok: false, kind: "quota_exhausted", error: "余额不足", until });
+    router.health.note("trae/m@trae/u", { ok: false, kind: "rate_limit", error: "429", until });
+
+    expect(router.thawProvider("codearts")).toBe(2);
+    expect(router.health.known("codearts/m@codearts/u")).toBe(false);
+    expect(router.health.known("codearts/n@codearts/u")).toBe(false);
+    expect(router.health.known("modelscope/m@modelscope/modelscope-0")).toBe(true);
+    expect(router.health.known("trae/m@trae/u")).toBe(true);
+
+    expect(router.thawProvider("modelscope")).toBe(1);
+    expect(router.health.known("modelscope/m@modelscope/modelscope-0")).toBe(false);
+    expect(router.health.known("trae/m@trae/u")).toBe(true);
+  });
+});

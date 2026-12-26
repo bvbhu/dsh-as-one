@@ -92,6 +92,8 @@ describe("CodeArts already 分支不移动领取/到期时刻", () => {
 
 	it("claimed（真领取）→ 领取时刻 = 本次领取时刻（回归：不误冻）", async () => {
 		const { ctx, stored } = makeCtx(null);
+		const thawProvider = vi.fn(() => 1);
+		(ctx as unknown as { router: { thawProvider: typeof thawProvider } }).router = { thawProvider };
 		const domain = makeDomain(ctx);
 		// 覆盖 mock：真领取成功
 		const { codeartsIdeCheckin } = await import("@as-one/core/src/connectors/codearts-ide.js");
@@ -105,6 +107,7 @@ describe("CodeArts already 分支不移动领取/到期时刻", () => {
 		});
 		const res = await domain.methods.checkinClaim("codearts", true);
 		expect(res.ok).toBe(true);
+		expect(thawProvider).toHaveBeenCalledWith("codearts");
 		const checkin = (stored()?.["checkin"] ?? {}) as Record<string, unknown>;
 		expect(Number(checkin["claimed_at_ms"])).toBeGreaterThan(0);
 		expect(Number(checkin["expire_at_ms"])).toBe(Number(checkin["claimed_at_ms"]) + 86_400_000);

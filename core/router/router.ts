@@ -1154,6 +1154,23 @@ export class Router {
     return this.health.clearWhere((id) => id.endsWith(suffix));
   }
 
+  /**
+   * **解冻一个 provider 名下的全部端点冷却**。
+   *
+   * 用于「签到补回额度后，该渠道不再该被旧冷却挡着」（2026-12-27 用户定案：
+   * codearts、modelscope）。端点 id 形如
+   * `<provider>/<model>@<provider>/<username>`，因此按 `<provider>/` 前缀匹配；
+   * 删记录 = 回到「没有记录 = 可用」，下次若仍失败会重新落冷却。
+   *
+   * @returns 清掉的条数（0 = 本来就没记录）
+   */
+  thawProvider(provider: string): number {
+    const pid = String(provider ?? "").trim();
+    if (!pid) return 0;
+    const prefix = `${pid}/`;
+    return this.health.clearWhere((id) => id.startsWith(prefix));
+  }
+
   /** 排障快照(只含端点名与计数,无凭据,**无 sessionId**)。 */
   snapshot(): RouterSnapshot {
     return {

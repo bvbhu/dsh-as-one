@@ -1841,6 +1841,16 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
       // 否则概览/渠道页在本周期内继续命中「未签」旧值,签完界面不更新。
       // already 不需要(状态没变);dry_run/failed 也不动缓存。
       if (confirm && claimedN > 0) invalidateCheckinCache(pid);
+      // 2026-12-27 用户定案：codearts 签到补回积分后，清掉该渠道旧的端点冷却，
+      // 否则积分已到账仍会被「积分耗尽」的旧冷却挡到重置时刻。只清 codearts，
+      // 且只在真签到拿到 claimed/already 时清；dry-run / 失败不动。
+      if (confirm && claimedN + alreadyN > 0 && pid === "codearts") {
+        try {
+          ctx.router?.thawProvider?.(pid);
+        } catch {
+          /* 清冷却失败不影响签到结果 */
+        }
+      }
       // 与既有实现的差异:干跑只有在至少一行 dry_run/skipped 时才算 ok;
       // 所有行都 failed 时 ok=false —— 不把"全部失败"包装成成功。
       const ok =
