@@ -473,9 +473,10 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     key: "retry.logical_max",
     def: "1",
     kind: "int",
-    // 标签保持单行(用户 2026-11):「(作为聚合模型成员)」在 140px 标签列里会
-    // 折成两行把行高撑到 64px,破坏整列的垂直节奏。
-    label: "最大重试次数（逻辑）",
+    // 标签保持单行(用户 2026-11):太长在 140px 标签列里会折成两行把行高
+    // 撑到 64px,破坏整列的垂直节奏。2026-12-26 用户统一更名:此值指
+    // 「聚合模型有备选成员」时的最大重试次数,标签定为（有备选成员）。
+    label: "最大重试次数（有备选成员）",
     min: 1,
     max: 20,
   },
@@ -483,6 +484,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     key: "retry.real_max",
     def: "10",
     kind: "int",
+    // 直连真实模型（无备选成员）的每次请求最大重试次数。
     label: "最大重试次数（次）",
     min: 0,
   },
