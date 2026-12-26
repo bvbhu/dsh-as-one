@@ -439,6 +439,13 @@ export function createChannelsSyncDomain(
     pid: string,
     username: string,
   ): Promise<CatalogResult | undefined> => {
+    // Trae：插件的 provider.models 来自 batch_get_detail_param 的全部 function，
+    // 会把内部/子代理条目（browser_use_subagent、computer_use_subagent、
+    // explore_sub_agent_v2、search_agent_*、*_advisor 等）一并返回；官方
+    // remote /models 的 solo_agent_remote 骨架才是用户可见的 25 个模型。
+    // 原生 core catalog 已按这个骨架合并 wire 可调用性，因此 trae 固定走原生，
+    // 不采纳插件目录（2026-12-27 用户定案，修复 25→114 回归）。
+    if (pid === "trae") return undefined;
     const binding = pluginBindingOf(pid);
     if (binding === undefined) return undefined; // 未绑定 → 原生
     const auth = ctx.pluginAuth;

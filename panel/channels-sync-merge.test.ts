@@ -290,3 +290,50 @@ describe("pluginCatalogResultOf：workrally 随机串 id 过滤（用户规则 2
     expect(stripped).toEqual([]);
   });
 });
+
+describe("Trae 目录：不采纳插件的内部/子代理条目（2026-12-27）", () => {
+  it("trae 固定走原生 remote 骨架，插件 provider.models 即使带内部条目也不进入目录", async () => {
+    const pluginModels = vi.fn(async () => ({
+      ok: true,
+      models: ["deepseek-v4.1-flash", "browser_use_subagent", "glm-5.1_advisor"],
+    }));
+    const { ctx } = makeCtx({ pluginProvider: "trae", pluginModels });
+    db.credential.insert({
+      provider: "trae",
+      username: "u",
+      secret: "tok-dummy",
+      raw_json: JSON.stringify({ region: "cn", uid: "u" }),
+    });
+    const json = (body: unknown): Response =>
+      new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/remote/v1/models")) {
+        return json({
+          data: {
+            list: [
+              {
+                function: "solo_agent_remote",
+                models: [
+                  { name: "deepseek-v4.1-flash", display_name: "DeepSeek-V4.1-Flash", features: "{}" },
+                ],
+              },
+            ],
+          },
+        });
+      }
+      if (url.includes("/api/ide/v1/get_detail_param")) {
+        return json({
+          config_info_list: [
+            { config_name: "deepseek-v4.1-flash", display_config: { display_name: "DeepSeek-V4.1-Flash" } },
+          ],
+        });
+      }
+      throw new Error(`unexpected fetch ${url}`);
+    }) as unknown as typeof fetch);
+
+    const result = await makeSync(ctx, []).chCatalogFetch("trae", "u");
+    expect(pluginModels).not.toHaveBeenCalled();
+    expect(result.entries.map((e) => e.id)).toEqual(["deepseek-v4.1-flash"]);
+  });
+});
