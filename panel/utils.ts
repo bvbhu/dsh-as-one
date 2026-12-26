@@ -1,9 +1,9 @@
 /**
  * 装配层模块级纯工具 —— 从 assembly.ts 拆出。
  *
- * 内容:日期/区间(dayAdd / rangeDays / monthAxis / fmtDay / todayLocal / clampDay),数字(pad2 / round1 / pct),文件行数统计(countJsonlLines),密钥指纹(fpOf),凭据引用拆分(splitRef),逻辑模型成员解析(parseDbMembers / membersFromInput)。
+ * 内容:日期/区间(dayAdd / rangeDays / monthAxis / fmtDay / todayLocal / clampDay),数字(pad2 / round1 / pct),文件行数统计(countJsonlLines),密钥指纹(fpOf),凭据引用拆分(splitRef),聚合模型成员解析(parseDbMembers / membersFromInput)。
  *
- * 谁在用:assembly.ts 的面板闭包(统计页 / 逻辑模型页 / 客户端路径页)。
+ * 谁在用:assembly.ts 的面板闭包(统计页 / 聚合模型页 / 客户端路径页)。
  * 契约:只 import;纯函数,不摸 DB / 配置 / 网络。
  */
 
@@ -126,7 +126,7 @@ export function splitRef(credentialRef: string): [string, string] {
     : [credentialRef, ""];
 }
 
-/** 逻辑模型 members 的 JSON 数组 → 成员对(兼容 {provider,model} 对象与 "p/m" 串)。 */
+/** 聚合模型 members 的 JSON 数组 → 成员对(兼容 {provider,model} 对象与 "p/m" 串)。 */
 export function parseDbMembers(raw: string | null | undefined): Array<{ provider: string; model: string }> {
   if (!raw) return [];
   try {

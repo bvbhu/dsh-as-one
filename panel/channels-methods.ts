@@ -277,7 +277,7 @@ export interface ChannelsMethodsDeps {
   realModelMap: (pid?: string) => Map<string, ModelView>;
   /** 单模型查找。 */
   modelViewOf: (provider: string, model: string) => ModelView | undefined;
-  /** 从所有逻辑模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
+  /** 从所有聚合模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
   stripMemberFromLogicalModels: (targetRealModelId: string) => number;
   /** 账户 + 密钥在场(打 vault)。 */
   accountsWithKey: (pid: string) => Promise<Array<{ credentialRef: string; username: string; hasKey: boolean; keyFp: string | null }>>;
@@ -1150,8 +1150,8 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
      * ⚠️ 清单外 = 删行(不是隐藏):「提交清单 = 成员名单」是整批替换语义,
      * 取消勾选就是从 `real_model` 摘掉。
      *
-     * ⭐ **2026-10-18(m04740)语义:删行即连锁摘除** —— 以前这里在「被逻辑模型
-     * 引用」时**整批拒绝**并点名让用户先去「逻辑模型」页手动摘。那是
+     * ⭐ **2026-10-18(m04740)语义:删行即连锁摘除** —— 以前这里在「被聚合模型
+     * 引用」时**整批拒绝**并点名让用户先去「聚合模型」页手动摘。那是
      * 引入连锁摘除**之前**的旧口径。现在的做法是:删之前先把这一档从所有逻辑
      * 模型的 `members` 里摘掉(保序,顺序即 priority 不变),再删行 ——
      * 用户不再需要先跑一趟别的页面,也不会留下指向空气的悬空档位。
@@ -1204,7 +1204,7 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
       const parts = [`共 ${wanted.size} 个模型`];
       if (added > 0) parts.push(`新登记 ${added} 个`);
       if (stale.length > 0) parts.push(`删除 ${stale.length} 个`);
-      if (strippedTotal > 0) parts.push(`从逻辑模型档链连锁摘除 ${strippedTotal} 处`);
+      if (strippedTotal > 0) parts.push(`从聚合模型档链连锁摘除 ${strippedTotal} 处`);
       return {
         ok: true,
         provider: pid,
@@ -1237,7 +1237,7 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
         return { ok: true, provider: pid, count: 0, changed: [], message: "" };
       }
 
-      // ── 取消登记 = 删这一行(先摘逻辑模型档链,再删) ──────────────────────
+      // ── 取消登记 = 删这一行(先摘聚合模型档链,再删) ──────────────────────
       if (patch.exposed === false) {
         const existed = ctx.db.realModel.get(pid, bare) !== null;
         if (!existed) {
@@ -1251,7 +1251,7 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
           /* 缓存失效失败不影响保存结果 */
         }
         ctx.syncRegistry();
-        const tail = stripped > 0 ? `,从逻辑模型档链连锁摘除 ${stripped} 处` : "";
+        const tail = stripped > 0 ? `,从聚合模型档链连锁摘除 ${stripped} 处` : "";
         return {
           ok: true,
           provider: pid,

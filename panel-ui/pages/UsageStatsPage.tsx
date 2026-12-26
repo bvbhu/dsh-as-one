@@ -276,7 +276,7 @@ export default function UsageStatsPage(): React.JSX.Element {
 
   const rowSub = (s: UsageSeries): string => {
     if (s.provider) return s.provider;
-    return group === "logical" && !s.is_other ? "逻辑模型" : "";
+    return group === "logical" && !s.is_other ? "聚合模型" : "";
   };
 
   // ---- 趋势图 -------------------------------------------------------------
@@ -523,7 +523,7 @@ export default function UsageStatsPage(): React.JSX.Element {
             aria-pressed={group === "logical"}
             onClick={() => setGroup("logical")}
           >
-            按逻辑模型
+            按聚合模型
           </button>
         </div>
         <button type="button" className="usage-refresh" disabled={loading} onClick={() => void load()}>
@@ -566,11 +566,11 @@ export default function UsageStatsPage(): React.JSX.Element {
               </div>
             </div>
             <div className="usage-card">
-              <div className="usage-card-k">{group === "logical" ? "最常用逻辑模型" : "最常用模型"}</div>
+              <div className="usage-card-k">{group === "logical" ? "最常用聚合模型" : "最常用模型"}</div>
               <div className="usage-card-v usage-card-v-sm">{top?.name ?? "—"}</div>
               <div className="usage-card-s">
-                {/* 按逻辑模型统计时,库中 logical_model 可能整列为 NULL ⇒ 全归「其他」,top 为 null */}
-                {top ? top.provider ?? (group === "logical" ? "逻辑模型" : "") : "全部归「其他」"}
+                {/* 按聚合模型统计时,库中 logical_model 可能整列为 NULL ⇒ 全归「其他」,top 为 null */}
+                {top ? top.provider ?? (group === "logical" ? "聚合模型" : "") : "全部归「其他」"}
               </div>
             </div>
           </div>

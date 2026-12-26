@@ -55,7 +55,7 @@ describe("clampMaxTokens", () => {
     expect(clampMaxTokens(1024, 8192, null)).toBe(1024);
   });
 
-  it("客户端带的是逻辑模型级上限 → 放开到真实成员能力", () => {
+  it("客户端带的是聚合模型级上限 → 放开到真实成员能力", () => {
     expect(clampMaxTokens(32000, 64000, 32000)).toBe(64000);
   });
 });

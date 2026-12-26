@@ -1,5 +1,5 @@
 /**
- * Provider 注册表 —— provider 定义 / 账户配置 / 逻辑模型 / 调度规则
+ * Provider 注册表 —— provider 定义 / 账户配置 / 聚合模型 / 调度规则
  * 的加载、校验、查找,以及 ``fs.watch`` 热重载。
  *
  * 设计目标
@@ -7,7 +7,7 @@
  * - **文件即配置**:参考实现用 SQLite 表(provider / credential / real_model /
  *   logical_model / setting)当唯一真源;as-one 阶段一用**单个 JSON 文件**
  *   (``as-one.providers.json``)承载**非机密**部分 —— provider 定义、
- *   账户配置(启用/停用、冷却/亲和参数)、逻辑模型、调度规则。
+ *   账户配置(启用/停用、冷却/亲和参数)、聚合模型、调度规则。
  *   **凭据(secret)不进这个文件**,由 {@link CredentialVault} 持有
  *   (见 credentials.ts 的文件格式说明)。两边用
  *   ``credentialRef = "<provider>/<username>"`` 对齐(共用的
@@ -437,7 +437,7 @@ function validateProviderEntry(
   };
 }
 
-/** 校验逻辑模型条目(``logicalModels[i]``)。 */
+/** 校验聚合模型条目(``logicalModels[i]``)。 */
 function validateLogicalModelEntry(
   raw: unknown,
   index: number,
@@ -641,7 +641,7 @@ export function loadProviderConfig(raw: unknown): { snapshot: RegistrySnapshot; 
     if (!validated) return;
     const prev = snapshot.logicalModels.get(validated.name);
     if (prev) {
-      issues.push({ path: `logicalModels[${i}]`, message: `重复的逻辑模型 ${validated.name},已保留后者` });
+      issues.push({ path: `logicalModels[${i}]`, message: `重复的聚合模型 ${validated.name},已保留后者` });
     }
     logicalModels.set(validated.name, validated);
   });
@@ -778,12 +778,12 @@ export class ProviderRegistry {
     );
   }
 
-  /** 按名称查找逻辑模型(档链)。 */
+  /** 按名称查找聚合模型(档链)。 */
   getLogicalModel(name: string): LogicalModelDefinition | null {
     return this.snapshot.logicalModels.get(name) ?? null;
   }
 
-  /** 全部逻辑模型(按 name 升序)。 */
+  /** 全部聚合模型(按 name 升序)。 */
   listLogicalModels(): LogicalModelDefinition[] {
     return [...this.snapshot.logicalModels.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   }

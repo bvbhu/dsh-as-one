@@ -26,7 +26,7 @@ function ctxWith(input: {
   pinned?: string | null;
   chain?: ChainItemLike[];
   names?: Record<string, string>;
-  /** 逻辑模型的 `display_name`(值 `null` = 库里这条的 display_name 为空)。 */
+  /** 聚合模型的 `display_name`(值 `null` = 库里这条的 display_name 为空)。 */
   logicalNames?: Record<string, string | null>;
   /** 故意不挂 `db.logicalModel` —— 模拟老宿主 / 形状不对,验证降级而不是抛错。 */
   noLogicalTable?: boolean;
@@ -142,7 +142,7 @@ describe("getSessionCurrentRoute", () => {
     expect(route).toMatchObject({ is_logical: false, in_flight: true });
   });
 
-  it("逻辑模型的人话名:`display_name` 有值用它,空/null 回退逻辑名", async () => {
+  it("聚合模型的人话名:`display_name` 有值用它,空/null 回退逻辑名", async () => {
     const withName = ctxWith({
       leases: [lease({ realModelId: "astudio/qwen3-flash" })],
       logicalNames: { auto: "快速档" },
@@ -191,7 +191,7 @@ describe("getSessionCurrentRoute", () => {
     });
   });
 
-  it("逻辑模型的 display_name 为 null → 服务端回退成逻辑名(客户端不必再兜一次)", async () => {
+  it("聚合模型的 display_name 为 null → 服务端回退成逻辑名(客户端不必再兜一次)", async () => {
     const ctx = ctxWith({
       leases: [lease({ realModelId: "astudio/qwen3-flash" })],
       logicalNames: { auto: null },

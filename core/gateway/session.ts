@@ -89,7 +89,7 @@ export function deriveSessionId(messages: unknown, limit: number = HASH_LIMIT): 
 /**
  * 从请求体解析会话 id:显式声明优先,否则从首条 user 消息派生。
  *
- * 派生出来的 id **按逻辑模型隔离** —— 两个不同模型各自的首条 user 消息可能
+ * 派生出来的 id **按聚合模型隔离** —— 两个不同模型各自的首条 user 消息可能
  * 一模一样(比如都是「你好」),不隔离会让两个不相干的会话共用一条粘住记录,
  * 结果是它们被绑到同一个端点上互相挤占。
  *

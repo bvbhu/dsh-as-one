@@ -33,7 +33,7 @@ function endpointRow(provider: string, model: string, username: string): RawEndp
   };
 }
 
-/** 播种一个 due-first 逻辑模型 + 成员表 + 端点链。 */
+/** 播种一个 due-first 聚合模型 + 成员表 + 端点链。 */
 function seedModel(
   repo: InMemoryRepo,
   name: string,

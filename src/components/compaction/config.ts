@@ -64,7 +64,7 @@ export interface QuiltConfig {
 export interface CompactionComponentConfig {
   enabled: boolean;
   promptMode: CompactionPromptMode;
-  /** 逻辑模型名（as-one registry / scheduler.chain() 的入口）；空 = 未指定。 */
+  /** 聚合模型名（as-one registry / scheduler.chain() 的入口）；空 = 未指定。 */
   logicalModel: string;
   /** quilt tier 池（由 compaction.tiers JSON 解析并校验）。 */
   tiers: QuiltPoolTier[];
@@ -321,10 +321,10 @@ export function readCompactionConfig(getSetting: (key: string) => string | null)
   const mergeMaxContextTokens = rawMerge !== null && Number.isSafeInteger(Number(rawMerge)) && Number(rawMerge) > 0
     ? Number(rawMerge)
     : DEFAULT_MERGE_MAX_CONTEXT_TOKENS;
-  // 2026-11 用户定案：「逻辑模型和压缩模式已经提供了所有信息」——
-  //   - 逻辑模型复用辅助请求路由卡的 `route.compact`（唯一真源，不再有 compaction.logicalModel）；
-  //   - tiers 由该逻辑模型的 members 自动推导（不再有 compaction.tiers JSON）；
-  //   - 恒启用（不再有 compaction.enabled 开关）：选了压缩逻辑模型就生效。
+  // 2026-11 用户定案：「聚合模型和压缩模式已经提供了所有信息」——
+  //   - 聚合模型复用辅助请求路由卡的 `route.compact`（唯一真源，不再有 compaction.logicalModel）；
+  //   - tiers 由该聚合模型的 members 自动推导（不再有 compaction.tiers JSON）；
+  //   - 恒启用（不再有 compaction.enabled 开关）：选了压缩聚合模型就生效。
   const logicalModel = (getSetting("route.compact") ?? "").trim();
   return {
     enabled: logicalModel !== "",
@@ -338,10 +338,10 @@ export function readCompactionConfig(getSetting: (key: string) => string | null)
 /**
  * 从 as-one 的 registry 解析 `compaction.logicalModel` 的 members 成 quilt tier。
  *
- * 逻辑模型 members 的**数组顺序即优先级**（core/config/types.ts ChainMember），
+ * 聚合模型 members 的**数组顺序即优先级**（core/config/types.ts ChainMember），
  * 直接映射为 quilt 的单一 tier；每个 member 的 `maxConcurrent` 交给
  * CapacityView 的真实在途判断，这里给保守值 1，`cooldownHours` 用默认 1。
- * 若逻辑模型不存在 / 没有 members → 返回空数组（由调用方决定是否禁用增强）。
+ * 若聚合模型不存在 / 没有 members → 返回空数组（由调用方决定是否禁用增强）。
  */
 export function tiersFromLogicalModel(registry: ProviderRegistry, logicalModel: string): QuiltPoolTier[] {
   const name = logicalModel.trim();

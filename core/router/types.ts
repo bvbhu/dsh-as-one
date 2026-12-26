@@ -500,7 +500,7 @@ export interface InflightLease {
   realModelId: RealModelKey;
   /** 真实模型 × 该 provider 的一枚凭据 */
   endpointId: EndpointId;
-  /** 客户端要的那个名字 —— 可能是逻辑模型,也可能是**直连的真实模型**。 */
+  /** 客户端要的那个名字 —— 可能是聚合模型,也可能是**直连的真实模型**。 */
   logicalModel: string;
   /** 只用于内部分组,**不出现在任何对外响应里** */
   sessionId: string;

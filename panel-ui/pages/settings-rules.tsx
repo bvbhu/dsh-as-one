@@ -631,7 +631,7 @@ function TierRuleRow(props: {
   );
   const profileOf = (id: string): WindowProfileRow | undefined => props.profiles.find((p) => p.id === id);
   return (
-    // 与逻辑模型编辑器同款 `.editor` + `.fieldRow`(标签在上、控件在下),
+    // 与聚合模型编辑器同款 `.editor` + `.fieldRow`(标签在上、控件在下),
     // 不用内联小标签(rr-lab),也不再单摆一行「供应商*/模型」字样。
     <div className="editor ruleEditor">
       <label className="fieldRow" title="供应商(必填);换供应商会重置模型">
@@ -720,7 +720,7 @@ type TierKeyName = (typeof TIER_CHOICES)[number]["key"];
 /**
  * 一条规则 = **常展开的一行卡**（2026-11 用户定案）。
  *
- * 为什么不做折叠/编辑：「逻辑模型」折叠是因为它展开后有十几档链成员、占一大片；
+ * 为什么不做折叠/编辑：「聚合模型」折叠是因为它展开后有十几档链成员、占一大片；
  * 一条调度规则只有 4 个字段，折叠再点「编辑」纯属多一步。所以这里始终把
  * 供应商 / 模型 / 到期 / 时段 四个控件平铺出来。
  *

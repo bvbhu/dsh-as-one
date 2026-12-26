@@ -304,7 +304,7 @@ export async function handleChatCompletions(
   const upstream = deps.resolveUpstream(model);
   if (!upstream) {
     // 未知模型 404(含真实模型直连 404;`_model_exists` 判据:
-    // 逻辑模型与真实模型都算 —— 这里由注入方的 resolveUpstream 决定存在性)
+    // 聚合模型与真实模型都算 —— 这里由注入方的 resolveUpstream 决定存在性)
     throw new GatewayHttpError(404, { detail: `未知模型: ${model}` });
   }
   const redactedUpstream = wrapRedactedUpstream(upstream, deps.getSetting, { logger: deps.logger });

@@ -142,10 +142,10 @@ export function buildGatewayRoutes(
   };
 
   /**
-   * 该模型(可能是逻辑模型)的档链里是否含 workbuddy 成员。
+   * 该模型(可能是聚合模型)的档链里是否含 workbuddy 成员。
    *
-   * 熔断必须拦住「逻辑模型 → workbuddy 成员」这条路径,否则用户选的是 `auto`
-   * 这类逻辑模型,请求照样会落到 workbuddy 上。
+   * 熔断必须拦住「聚合模型 → workbuddy 成员」这条路径,否则用户选的是 `auto`
+   * 这类聚合模型,请求照样会落到 workbuddy 上。
    */
   const modelIncludesWorkbuddyMember = (modelId: string): boolean => {
     try {
@@ -221,7 +221,7 @@ export function buildGatewayRoutes(
     deriveSessionId: (body) => sessionIdOf(body, String(body.model ?? "")) ?? undefined,
     // 额度预热：必须在 resolveUpstream（内部就是 scheduler.chain()）之前完成。
     beforeResolve: awaitWarmup,
-    // 渠道级熔断：与 chat 路由同一判据（模型前缀 + 逻辑模型成员）。
+    // 渠道级熔断：与 chat 路由同一判据（模型前缀 + 聚合模型成员）。
     guard: (model, _req, res) =>
       (model.startsWith("workbuddy/") || modelIncludesWorkbuddyMember(model)) &&
       rejectIfBreakerTripped(res),
@@ -314,7 +314,7 @@ export function buildGatewayRoutes(
             // 用旧快照把结果写进 `_cache`，后续 resolveUpstream 命中缓存仍是错序。
             // 熔断是 workbuddy 渠道级的:用模型 id 的 provider 前缀判断
             // (Upstream 接口不暴露 provider,而 model 形如 `workbuddy/xxx`
-            // 或逻辑模型名 —— 逻辑模型的成员可能含 workbuddy,故两者都看)。
+            // 或聚合模型名 —— 聚合模型的成员可能含 workbuddy,故两者都看)。
             const touchesWorkbuddy =
               model.startsWith("workbuddy/") || modelIncludesWorkbuddyMember(model);
             if (touchesWorkbuddy && rejectIfBreakerTripped(nres)) return;

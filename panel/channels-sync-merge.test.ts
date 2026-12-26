@@ -3,7 +3,7 @@
  *
  * 口径：
  * 1. 成功拿到**非空**目录时，已登记但不在目录里的模型一律删除（含 hidden、被逻辑
- *    模型引用的行），删前摘除逻辑模型成员；新模型默认不勾选（不写 real_model）。
+ *    模型引用的行），删前摘除聚合模型成员；新模型默认不勾选（不写 real_model）。
  * 2. 空 entries 绝不删（某轮目录为空就把整页勾选清光是灾难）。
  * 3. 插件目录与原生目录要合并后再 diff —— 一路无能力回落原生时不能各删各的。
  *
@@ -139,7 +139,7 @@ function makeSync(ctx: PanelContext, stripped: string[]) {
 }
 
 describe("mergeCatalog：非空目录删除消失旧模型", () => {
-  it("消失的已登记行被删（含 hidden/被引用），先摘逻辑模型成员再删行；新模型不 INSERT", () => {
+  it("消失的已登记行被删（含 hidden/被引用），先摘聚合模型成员再删行；新模型不 INSERT", () => {
     const { ctx, stripped, invalidated, synced } = makeCtx();
     const sync = makeSync(ctx, stripped);
     seedRealModel(db, "third-party", "keep");

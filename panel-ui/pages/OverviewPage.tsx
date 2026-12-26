@@ -466,7 +466,7 @@ export default function OverviewPage(): React.JSX.Element {
                   >
                     <div className="ov-inflightCardHead">
                       {lm.logical_model === "" ? (
-                        <span className="ov-inflightLm" title="客户端直接调用真实模型(provider/model),未经过逻辑模型">
+                        <span className="ov-inflightLm" title="客户端直接调用真实模型(provider/model),未经过聚合模型">
                           {DIRECT_LABEL}
                         </span>
                       ) : (
@@ -552,7 +552,7 @@ export default function OverviewPage(): React.JSX.Element {
                 <thead>
                   <tr className="ov-logHead">
                     <th>时间</th>
-                    <th>逻辑模型</th>
+                    <th>聚合模型</th>
                     <th>供应商/真实模型</th>
                     <th>状态</th>
                     <th title="TTFT 首字延迟（首块口径；在途 = 首字节后显示）">TTFT</th>

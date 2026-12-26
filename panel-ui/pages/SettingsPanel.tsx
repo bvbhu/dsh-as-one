@@ -224,7 +224,7 @@ function backoffChart(draft: Record<string, Record<string, string>>): BackoffCha
   };
   const seqText = `序列：${seq.map((v) => `${fmt1(v)}s`).join(" → ")}${truncated ? " …" : ""}（共 ${N} 档${truncated ? "，显示前 12 档" : ""}）`;
   const sumK = sumUpTo(logicalMax);
-  const budgetKText = `预算（逻辑模型成员，${logicalMax} 档）：累计 ${fmt1(sumK * (1 - jit))}s~${fmt1(sumK)}s（含抖动区间）`;
+  const budgetKText = `预算（聚合模型成员，${logicalMax} 档）：累计 ${fmt1(sumK * (1 - jit))}s~${fmt1(sumK)}s（含抖动区间）`;
   let budgetMText: string;
   if (unlimited) {
     const s = sumUpTo(12);
@@ -710,7 +710,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
   // 部署数据(调度规则编辑器的 provider / 模型候选)
   const [deployments, setDeployments] = React.useState<DeploymentItem[]>([]);
 
-  // 逻辑模型(「辅助请求路由」的候选:重路由只认 as-one 的抽象模型名)
+  // 聚合模型(「辅助请求路由」的候选:重路由只认 as-one 的抽象模型名)
   const [logicalModels, setLogicalModels] = React.useState<LogicalModelGroup[]>([]);
 
   // 请求日志(独立端点,不在 settings 字段契约里)
@@ -810,9 +810,9 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
     return botFiles.persona.map((file) => ({ value: file.name, label: file.name }));
   }
 
-  /** 聊天会话默认模型候选（用户 2026-12-09 定案）：只列逻辑模型，不再展开 members。
-   *  value = `as-one/${group.model}`（与 DSH 暴露的逻辑模型 provider 一致），
-   *  label = `${group.display_name ?? group.model}（逻辑模型）`；去重 + 按 label 自然序。
+  /** 聊天会话默认模型候选（用户 2026-12-09 定案）：只列聚合模型，不再展开 members。
+   *  value = `as-one/${group.model}`（与 DSH 暴露的聚合模型 provider 一致），
+   *  label = `${group.display_name ?? group.model}（聚合模型）`；去重 + 按 label 自然序。
    *  留空 = 跟随 DSH 默认模型；应用逻辑由 src/bot-chat-default-model.ts 读取。 */
   function chatDefaultModelOptions(): Array<{ value: string; label: string }> {
     const seen = new Set<string>();
@@ -822,7 +822,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       seen.add(group.model);
       options.push({
         value: `as-one/${group.model}`,
-        label: `${group.display_name ?? group.model}（逻辑模型）`,
+        label: `${group.display_name ?? group.model}（聚合模型）`,
       });
     }
     options.sort((a, b) => a.label.localeCompare(b.label, "zh-CN"));
@@ -1356,7 +1356,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    * 重读取推迟到各自 tab 首次激活再取：getRequestLog 是同步文件 I/O（30 个 jsonl
    * 逐行计数）、getDeployments / getLogicalModels 是 DB 查询、getBotBindings 读
    * bot-bindings.json——都不该在打开页面时就并发发出。日志和 Bot 文件仍按 tab
-   * 只取一次；模型部署/逻辑模型则必须在每次切回时重读，因为模型页的“纳入模型列表”
+   * 只取一次；模型部署/聚合模型则必须在每次切回时重读，因为模型页的“纳入模型列表”
    * 可能在另一个页面或另一个窗口修改，旧的只取一次会让下拉和设置项长期显示旧值。 */
   const tabLoadedRef = React.useRef<Record<string, boolean>>({});
   React.useEffect(() => {
@@ -1369,7 +1369,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
         tabLoadedRef.current.misc = true;
         void loadReqLog();
       }
-      // misc 页也使用逻辑模型候选，不能因首次进入时的快照而不同步。
+      // misc 页也使用聚合模型候选，不能因首次进入时的快照而不同步。
       void loadLogicalModels();
     } else if (activeTab === "bot") {
       if (!tabLoadedRef.current.bot) {
@@ -2243,7 +2243,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    *
    * - 段内拖动 = 调整该段内的先后(数组顺序即优先级);
    * - 拖到别的段 = 整条规则改优先级(等价于之前的下拉换档);
-   * - 拖出整个列表松手 = 删除该条(与逻辑模型档链同一手势)。
+   * - 拖出整个列表松手 = 删除该条(与聚合模型档链同一手势)。
    */
   function dragMoveRule(from: { tier: TierKey; index: number }, to: { tier: TierKey; insertAt: number }): void {
     // 调用方(onHandlePointerUp)已先清 transform 再调这里:新顺序 == 预览位置,
@@ -2456,7 +2456,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    * 「辅助请求路由」+ 会话粘性 + 压缩模式 —— 合成一张卡。
    *
    * 2026-11 用户定案:
-   * - 压缩增强只剩「压缩模式」一个下拉,并进本卡(逻辑模型复用上面的「压缩摘要」);
+   * - 压缩增强只剩「压缩模式」一个下拉,并进本卡(聚合模型复用上面的「压缩摘要」);
    * - **不同的项目不分列**:每个字段一行,标签左、控件右,同一组横向铺开;
    * - 不再有子代理并发限制、不再有压缩启用开关/压缩模型/tiers。
    */
@@ -2478,7 +2478,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           {/* 三条重路由车道 */}
           {routeSpecs.map((spec) => {
             const value = draft.route?.[spec.key] ?? "";
-            // 历史值(库里配的、但当前逻辑模型列表里没有)也要留在选项里,
+            // 历史值(库里配的、但当前聚合模型列表里没有)也要留在选项里,
             // 否则下拉框会显示成第一项「不重路由」,用户一保存就把配置抹了。
             const options = value === "" || names.includes(value) ? names : [value, ...names];
             return (
@@ -2498,7 +2498,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
             );
           })}
 
-          {/* 压缩模式(逻辑模型取自上面的「压缩摘要」) */}
+          {/* 压缩模式(聚合模型取自上面的「压缩摘要」) */}
           {modeSpec !== undefined ? field("compaction", modeSpec) : null}
 
           {/* 会话粘性 */}
@@ -2674,7 +2674,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
             height={Math.max(0, chart.y(v * (1 - chart.jit)) - chart.y(v))}
           />
         ))}
-        {/* 虚线竖标:逻辑模型档位 */}
+        {/* 虚线竖标:聚合模型档位 */}
         <line className="ui-chart-dash" x1={chart.dashX} y1={chart.padT} x2={chart.dashX} y2={chart.y(0)} />
         {/* 折线 + 圆点 */}
         <polyline className="ui-chart-line" points={chart.seq.map((v, i) => `${chart.x(i)},${chart.y(v)}`).join(" ")} />

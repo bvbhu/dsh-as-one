@@ -39,7 +39,7 @@ export const PANEL_METHODS = [
   // 用量(网关 + 网关外,由 getUsageHistory 的 source 参数切换)
   "getUsageHistory",
   "getUsageSummary",
-  // 逻辑模型
+  // 聚合模型
   "getLogicalModels",
   "writeLogicalModel",
   "removeLogicalModel",

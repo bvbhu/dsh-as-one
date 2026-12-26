@@ -4,8 +4,8 @@
  * ## 为什么有这个文件
  *
  * 阶段一 / 迁移期,provider / real_model / logical_model / scheduler.rules
- * 同时存在于 **JSON 文件**与 **SQLite 表**里,于是出现「表里删了的逻辑模型
- * 页面还显示」「面板新建的逻辑模型调度看不见」这类双源错位。
+ * 同时存在于 **JSON 文件**与 **SQLite 表**里,于是出现「表里删了的聚合模型
+ * 页面还显示」「面板新建的聚合模型调度看不见」这类双源错位。
  *
  * 用户裁定(m28134 / m28051):**数据库是唯一真源**,JSON 退化为
  * 导入 / 导出 / 备份格式。于是注册表不再是「文件读取器」,而是
@@ -137,7 +137,7 @@ function toRealModel(row: RealModelRow): RealModelDefinition {
 }
 
 /**
- * 逻辑模型行 → 定义。
+ * 聚合模型行 → 定义。
  *
  * ⚠️ 2026-12-12 修复:此前这里写死 `row.strategy === "random" ? "random" : "due-first"`,
  * 把 balanced / least-busy / ordered-fallback **全部塌缩成 due-first** ——

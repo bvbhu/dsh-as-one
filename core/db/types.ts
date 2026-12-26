@@ -69,7 +69,7 @@ export interface RealModelRow {
 	reasoning_allows_off?: boolean | null;
 }
 
-/** logical_model 表:路由层的逻辑模型名,strategy 决定成员选择策略。 */
+/** logical_model 表:路由层的聚合模型名,strategy 决定成员选择策略。 */
 export interface LogicalModelRow {
 	name: string;
 	/** 'random'(缺省,2026-10-26 起)等路由策略名 */
@@ -90,7 +90,7 @@ export interface LogicalModelRow {
 export interface StatsDailyRow {
 	/** 'YYYY-MM-DD' */
 	day: string;
-	/** NULL = 任意逻辑模型聚合行 */
+	/** NULL = 任意聚合模型汇总行 */
 	logical_model: string | null;
 	provider: string;
 	model: string;

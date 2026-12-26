@@ -642,7 +642,7 @@ export class Scheduler {
   }
 
   /**
-   * 该逻辑模型是否值得预取配额:仅 due-first、有 trae/workbuddy 成员、
+   * 该聚合模型是否值得预取配额:仅 due-first、有 trae/workbuddy 成员、
    * 且快照够旧。⚠️ 不看 _refreshAt(请求路径每份过期快照最多等一次)。
    */
   pendingQuotaRefresh(logicalName: string, now?: number): string[] {
@@ -1159,7 +1159,7 @@ export class Scheduler {
 // 纯内存实现(供测试与轻量嵌入)
 // ===========================================================================
 
-/** 内存版 SchedulerRepo(测试夹具基础;设置/逻辑模型/成员/链/额度都在内存)。 */
+/** 内存版 SchedulerRepo(测试夹具基础;设置/聚合模型/成员/链/额度都在内存)。 */
 export class InMemoryRepo implements SchedulerRepo {
   private _settings = new Map<string, string>();
   private _logical = new Map<string, Record<string, unknown>>();

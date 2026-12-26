@@ -188,7 +188,7 @@ export interface AsOneDatabase {
 	// ---- stats_external_daily(网关外)------------------------------
 	/**
 	 * DSH 直连其它 provider 的用量。与 statsDaily **完全独立**:
-	 * 没有逻辑模型/账号/延迟,计数列是上游调用次数而不是客户端请求数。
+	 * 没有聚合模型/账号/延迟,计数列是上游调用次数而不是客户端请求数。
 	 */
 	statsExternalDaily: {
 		/** 按天范围查询(含两端)。 */
@@ -317,7 +317,7 @@ function initializeDatabase(conn: DatabaseSync, target: string): void {
 		"reasoning_allows_off",
 		"reasoning_allows_off INTEGER",
 	);
-	// 2026-11-01 用户 m44638:逻辑模型显示名。老库长不出这一列,靠同一条幂等 ALTER。
+	// 2026-11-01 用户 m44638:聚合模型显示名。老库长不出这一列,靠同一条幂等 ALTER。
 	ensureColumn(
 		"logical_model",
 		"display_name",

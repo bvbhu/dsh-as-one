@@ -192,7 +192,7 @@ describe("ProviderRegistry 加载与查找", () => {
     expect(registry.listRealModels("trae")).toEqual([]);
   });
 
-  it("逻辑模型查找:members 顺序 = priority,strategy 别名归一", async () => {
+  it("聚合模型查找:members 顺序 = priority,strategy 别名归一", async () => {
     const registry = await ProviderRegistry.load(writeConfig(validDoc));
 
     const def = registry.getLogicalModel("default");

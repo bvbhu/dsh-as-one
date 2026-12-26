@@ -104,7 +104,7 @@ describe("isLocalNetworkFailure(本机断网判据)", () => {
 });
 
 describe("failoverDecision 的本机断网硬闸", () => {
-  it("TLS 握手断连:直连与逻辑模型都不换档", () => {
+  it("TLS 握手断连:直连与聚合模型都不换档", () => {
     expect(decision(true)).toEqual({ allowed: false, delayS: 0 });
     expect(decision(false)).toEqual({ allowed: false, delayS: 0 });
   });

@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS logical_model (
     -- ⚠️ 仅对**新建**库生效:CREATE TABLE IF NOT EXISTS 不会改已存在的表。
     strategy   TEXT NOT NULL DEFAULT 'random',
     members    TEXT NOT NULL DEFAULT '[]',            -- JSON 数组,顺序即优先级
-    -- 2026-11-01 用户 m44638:逻辑模型的人话显示名(NULL = 直接用 name)。
+    -- 2026-11-01 用户 m44638:聚合模型的人话显示名(NULL = 直接用 name)。
     -- name 是调用标识(进 /v1/models 的 id、客户端请求串),不能为了好看改它;
     -- 显示名走这一列,撞名时由 listModelEntries 追加 provider 区分。
     -- ⚠️ 这段注释里不要写反引号 —— 整个 schema 是一个模板字符串,反引号会截断它。
@@ -115,7 +115,7 @@ CREATE INDEX IF NOT EXISTS ix_stats_provider_model ON stats_daily(provider, mode
 -- stats_external_daily 表 —— **网关外**用量(DSH 直连其它 provider)
 -- ============================================================
 -- 为什么单开一张表而不是塞进 stats_daily:
---   1. 语义不同:这里没有逻辑模型(恒无 logical_model),也没有账号/延迟/TTFT
+--   1. 语义不同:这里没有聚合模型(恒无 logical_model),也没有账号/延迟/TTFT
 --      —— 那些是网关独有的观测;
 --   2. 计数不同:calls 是**上游调用次数**(step/start + 重试),而 stats_daily 的
 --      requests 是**客户端请求数**,同名相加会永远对不上账;

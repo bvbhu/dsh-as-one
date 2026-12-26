@@ -1,21 +1,21 @@
 /**
- * 逻辑模型子页(严格 1:1 复刻既有面板,2026-10-12 定案结构)。
+ * 聚合模型子页(严格 1:1 复刻既有面板,2026-10-12 定案结构)。
  *
  * 结构对照(原模板 → 本页,DOM/class/文案逐字对齐):
  *   section.section(max-width 720px,.lm-section)→ 同构
  *   div.err(role=alert) / p.savedNotice(role=status) → 同(错误 / 保存成功通知)
- *   ul.rows > li.rowCard               → 每逻辑模型一张行卡
+ *   ul.rows > li.rowCard               → 每聚合模型一张行卡
  *     div.rowHead > span.rowIdentity   → span.rowName(模型名)+ span.rowTag(策略中文名)
  *     span.rowRuntime                  → 见下方「契约降级说明」(视觉徽章)
  *     span.rowActions                  → rowBtn 编辑(展开时变「收起」)/ rowBtn.danger 删除
  *   编辑卡(编辑态) → components/LogicalModelEditor(creating=false)
- *   li.rowCard 新建卡 → rowName「添加逻辑模型」+ LogicalModelEditor(creating=true)
- *   button.addButton「＋ 添加逻辑模型」(creating 时隐藏)
+ *   li.rowCard 新建卡 → rowName「添加聚合模型」+ LogicalModelEditor(creating=true)
+ *   button.addButton「＋ 添加聚合模型」(creating 时隐藏)
  *
  * ⚠️ 契约降级说明(panel-types.ts 冻结;原页面的运行时数据本页无法完整照搬):
  * 1. 冷却/可用提示复用 `LogicalModelGroup.deployments[].accounts[]` 的账号冷却字段:
  *    仅当某档至少有一个账号、且所有档的全部账号都冷却时显示「冷却中」;文案取各档
- *    最长剩余时间。逻辑模型删除/保存成功后刷新一次,不做轮询(用户 2026-12-19 定案)。
+ *    最长剩余时间。聚合模型删除/保存成功后刷新一次,不做轮询(用户 2026-12-19 定案)。
  * 2. 原页面的视觉徽章(全视觉/有视觉)取自运行行 info.supports_vision / all_members_vision;
  *    As One 用 LogicalModelGroup.deployments[].supports_vision 目录字段做同一判定
  *    (some=有视觉 / every=全视觉,语义与 tooltip 完全一致),仅在组有视觉成员时显示。
@@ -102,13 +102,13 @@ export function LogicalModelsPage(): React.JSX.Element {
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  /** 正在编辑的逻辑模型名("" = 未展开;新建时另用 creating)。 */
+  /** 正在编辑的聚合模型名("" = 未展开;新建时另用 creating)。 */
   const [editingName, setEditingName] = React.useState("");
   const [creating, setCreating] = React.useState(false);
   /** 策略:机器键。 */
   const [formStrategy, setFormStrategy] = React.useState<StrategyKey>("due-first");
   /**
-   * 显示名(用户 m44638):`""` = 未填,列表与 `/v1/models` 回退用逻辑模型名。
+   * 显示名(用户 m44638):`""` = 未填,列表与 `/v1/models` 回退用聚合模型名。
    * 调用串仍是 `name` —— 这一列只改显示,不改路由。
    */
   const [formDisplayName, setFormDisplayName] = React.useState("");
@@ -204,8 +204,8 @@ export function LogicalModelsPage(): React.JSX.Element {
   function validateForm(): string | null {
     if (creating) {
       const name = editingName.trim();
-      if (!NAME_RE.test(name)) return "逻辑模型名需以小写字母开头,只能含小写字母/数字/点/短横线/单下划线";
-      if (groups.some((g) => g.model === name)) return "已有逻辑模型使用了这个名字。";
+      if (!NAME_RE.test(name)) return "聚合模型名需以小写字母开头,只能含小写字母/数字/点/短横线/单下划线";
+      if (groups.some((g) => g.model === name)) return "已有聚合模型使用了这个名字。";
     }
     if (!STRATEGY_KEYS.includes(formStrategy as StrategyKey)) return "调度策略不合法";
     const picked = formMembers.filter((m) => m.provider && m.model);
@@ -255,7 +255,7 @@ export function LogicalModelsPage(): React.JSX.Element {
   async function removeModel(g: LogicalModelGroup): Promise<void> {
     const n = g.count ?? 0;
     const tail = n > 0 ? `(含 ${n} 档)` : "";
-    if (!window.confirm(`确定删除逻辑模型 ${g.model}?${tail}`)) return;
+    if (!window.confirm(`确定删除聚合模型 ${g.model}?${tail}`)) return;
     setBusy(true);
     setNotice("");
     setError("");
@@ -370,7 +370,7 @@ export function LogicalModelsPage(): React.JSX.Element {
           <li className="rowCard">
             <div className="rowHead">
               <span className="rowIdentity">
-                <span className="rowName">添加逻辑模型</span>
+                <span className="rowName">添加聚合模型</span>
               </span>
             </div>
             <LogicalModelEditor
@@ -395,7 +395,7 @@ export function LogicalModelsPage(): React.JSX.Element {
 
       {!creating ? (
         <button type="button" className="addButton" disabled={busy} onClick={startCreate}>
-          ＋ 添加逻辑模型
+          ＋ 添加聚合模型
         </button>
       ) : null}
     </section>

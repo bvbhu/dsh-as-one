@@ -406,11 +406,11 @@ export interface SettingsRepo {
  * logical_model_row / quotas / settings。
  */
 export interface SchedulerRepo extends SettingsRepo {
-  /** 逻辑模型 → strategy 行;不是逻辑模型 → null。 */
+  /** 聚合模型 → strategy 行;不是聚合模型 → null。 */
   logicalModelRow(name: string): Record<string, unknown> | null;
-  /** 逻辑模型成员数组(数组顺序 = 配置序);非逻辑模型 → null。 */
+  /** 聚合模型成员数组(数组顺序 = 配置序);非聚合模型 → null。 */
   membersOf(name: string): unknown[] | null;
-  /** 逻辑模型的端点链(按凭据序展开;每行带 member/endpoint)。 */
+  /** 聚合模型的端点链(按凭据序展开;每行带 member/endpoint)。 */
   endpointChain(name: string): RawEndpointRow[];
   /** 真实模型直连链(裸 endpoint dict 行,凭据序)。 */
   directChain(name: string): RawEndpointRow[];
@@ -453,7 +453,7 @@ export interface AccountPool {
  * 直连(real model 直连)请求的优先级高于任何 logical model 成员。当直连请求到达
  * 而目标**端点(凭据)**的并发槽已满(被逻辑请求占满)时,允许释放(打断)该端点
  * 上**最新入队**的逻辑租约(最不影响其余逻辑请求的 FCFS 次序;最先到达者保留),
- * 把容量让给直连请求;逻辑模型内部仍然先到先得(FCFS),互不抢占。
+ * 把容量让给直连请求;聚合模型内部仍然先到先得(FCFS),互不抢占。
  * 被抢占的逻辑请求由账本记一条失败记录(见 PREEMPT_ERROR),并发槽即刻释放,
  * 由调用方按既有重试策略重试——账本记账不泄漏。
  *

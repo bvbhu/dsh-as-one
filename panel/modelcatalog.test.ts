@@ -94,7 +94,7 @@ describe("dedupeLabels", () => {
 });
 
 describe("listModelEntries 显示名(用户 m44638)", () => {
-  it("真实模型撞上逻辑模型名 ⇒ 真实那条追加 provider,逻辑那条保持干净", () => {
+  it("真实模型撞上聚合模型名 ⇒ 真实那条追加 provider,逻辑那条保持干净", () => {
     seedReal("sensenova", "deepseek-flash", { name: "deepseek-flash", max_input_tokens: 128_000 });
     seedLogical("deepseek-flash", ["sensenova/deepseek-flash"]);
 
@@ -107,7 +107,7 @@ describe("listModelEntries 显示名(用户 m44638)", () => {
     // name 是各自的原始人话名,display_name 才是整表去重后的结果。
     expect(logical?.name).toBe("deepseek-flash");
     expect(real?.name).toBe("deepseek-flash");
-    // 逻辑模型的裸名字是用户自己敲的调用串,不该被加上 `(同名)` 这种废话;
+    // 聚合模型的裸名字是用户自己敲的调用串,不该被加上 `(同名)` 这种废话;
     // 让路的是真实模型 —— 它本来就该带 provider 说明是谁家的。
     expect(logical?.display_name).toBe("deepseek-flash");
     expect(real?.display_name).toBe("deepseek-flash (sensenova)");
@@ -123,19 +123,19 @@ describe("listModelEntries 显示名(用户 m44638)", () => {
     expect(byId("trae/deepseek-flash")).toBe("deepseek-flash (trae)");
   });
 
-  it("两条逻辑模型填了同一个显示名 ⇒ 都不加调用串,只靠序号兜底(不带供应商 = 逻辑模型)", () => {
+  it("两条聚合模型填了同一个显示名 ⇒ 都不加调用串,只靠序号兜底(不带供应商 = 聚合模型)", () => {
     seedReal("p1", "a", { name: null });
     seedLogical("auto", ["p1/a"], "快速档");
     seedLogical("free", ["p1/a"], "快速档");
 
     const entries = listModelEntries(registry(), db, new Set(["p1"]));
-    // 2026-11-15 用户定案:逻辑模型**永不**追加区分串 —— 「不带供应商」本身就是
-    // 「这是逻辑模型」的标识;只靠序号保证清单内唯一。
+    // 2026-11-15 用户定案:聚合模型**永不**追加区分串 —— 「不带供应商」本身就是
+    // 「这是聚合模型」的标识;只靠序号保证清单内唯一。
     expect(entries.find((e) => e.id === "auto")?.display_name).toBe("快速档");
     expect(entries.find((e) => e.id === "free")?.display_name).toBe("快速档 ·2");
   });
 
-  it("逻辑模型填了显示名 ⇒ 用显示名;没填 ⇒ 回退调用串", () => {
+  it("聚合模型填了显示名 ⇒ 用显示名;没填 ⇒ 回退调用串", () => {
     seedReal("sensenova", "m1", { name: null });
     seedLogical("auto", ["sensenova/m1"], "自动档");
     seedLogical("free", ["sensenova/m1"]);
@@ -192,7 +192,7 @@ describe("listModelEntries 过滤与聚合口径", () => {
     expect(ids).not.toContain("trae/no-cred");
   });
 
-  it("空成员的逻辑模型不列(列出去也调不通)", () => {
+  it("空成员的聚合模型不列(列出去也调不通)", () => {
     seedReal("sensenova", "m1", { name: null });
     seedLogical("empty", []);
     const ids = listModelEntries(registry(), db, new Set(["sensenova"])).map((e) => e.id);
@@ -200,12 +200,12 @@ describe("listModelEntries 过滤与聚合口径", () => {
   });
 
   /**
-   * 2026-11-02 用户定案:**逻辑模型统一声明完整规范阶梯**
+   * 2026-11-02 用户定案:**聚合模型统一声明完整规范阶梯**
    * (`off < low < medium < high < max`,off 由 `reasoning_allows_off` 表达),
-   * **不再取成员能力表的交集** —— 逻辑模型是抽象层,当轮真实成员会按自己的表
+   * **不再取成员能力表的交集** —— 聚合模型是抽象层,当轮真实成员会按自己的表
    * 钳制。这一条钉住:窗口仍取各档最小值,但思考强度不随成员收缩。
    */
-  it("逻辑模型:窗口取最小值,思考强度统一为完整阶梯(不随成员收缩)", () => {
+  it("聚合模型:窗口取最小值,思考强度统一为完整阶梯(不随成员收缩)", () => {
     seedReal("p1", "a", {
       name: null,
       max_input_tokens: 1_000_000,
@@ -228,7 +228,7 @@ describe("listModelEntries 过滤与聚合口径", () => {
     expect(e?.reasoning_allows_off).toBe(true);
   });
 
-  it("逻辑模型:成员明确不吃思考也不影响对外声明(统一完整阶梯)", () => {
+  it("聚合模型:成员明确不吃思考也不影响对外声明(统一完整阶梯)", () => {
     seedReal("p1", "a", { name: null, efforts: JSON.stringify(["low", "high"]) });
     seedReal("p2", "b", { name: null, efforts: "[]" });
     seedLogical("auto", ["p1/a", "p2/b"]);
@@ -239,7 +239,7 @@ describe("listModelEntries 过滤与聚合口径", () => {
   });
 
   it("真实模型的 id 被逻辑名占用时跳过(逻辑名优先占位)", () => {
-    // 真实模型的调用串是 `provider/model`,所以撞的是**逻辑模型恰好叫这个名字**。
+    // 真实模型的调用串是 `provider/model`,所以撞的是**聚合模型恰好叫这个名字**。
     seedReal("sensenova", "auto", { name: null });
     seedLogical("sensenova/auto", ["sensenova/auto"]);
     const entries = listModelEntries(registry(), db, new Set(["sensenova"]));

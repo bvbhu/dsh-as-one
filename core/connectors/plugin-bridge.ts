@@ -856,7 +856,7 @@ export function createPluginFetch(deps: PluginUpstreamDeps): PluginFetch {
     // 原样透传，只在显式给了 modelMap 时改写 model id。
     const rawBody = typeof init?.body === "string" ? init.body : "{}";
     const payload = JSON.parse(rawBody) as Record<string, unknown>;
-    // 模型级 api.url 要按**逻辑模型名**查（插件 config.models 用逻辑 id），
+    // 模型级 api.url 要按**聚合模型名**查（插件 config.models 用逻辑 id），
     // 不是 modelMap 改写后的上游 id —— 先记下来再改写。
     const logicalModel = String(payload.model ?? "");
     if (modelMap) {

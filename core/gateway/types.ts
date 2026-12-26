@@ -74,7 +74,7 @@ export interface ChatToolDefinition {
  * (`connectors/base.py UpstreamRequest.to_body()`)。
  */
 export interface ChatCompletionRequest {
-  /** 对外模型名:逻辑模型名(如 "deepseek-flash")或 `provider/model` 直连。 */
+  /** 对外模型名:聚合模型名(如 "deepseek-flash")或 `provider/model` 直连。 */
   model: string;
   messages: ChatMessage[];
   /** 真值判断(`bool(body.get("stream"))`);缺省=false。 */
@@ -198,19 +198,19 @@ export interface ModelEntry {
    *
    * 与 `name` 的分工:`name` 是这个模型自己填的人话名(库里那列),
    * `display_name` 是**整张清单摆在一起之后**保证互不相同的名字 —— 撞名时真实模型
-   * 追加 ` (provider)`、逻辑模型追加 ` (逻辑名)`,还撞就再追加序号。
+   * 追加 ` (provider)`、聚合模型追加 ` (逻辑名)`,还撞就再追加序号。
    * 所以只有这里能直接拿去渲染选择器;`name` 单独看仍然有意义。
    *
    * ⚠️ `id` 永远是调用串,不随显示名变 —— 显示层怎么改都不影响路由。
    */
   display_name?: string;
   /**
-   * 输入窗口。**逻辑模型取的是成员的「最小」窗口** —— 保证任何一次选路都装得下,
+   * 输入窗口。**聚合模型取的是成员的「最小」窗口** —— 保证任何一次选路都装得下,
    * 所以它是「不会 400」的保守值。
    */
   max_input_tokens?: number;
   /**
-   * **成员里最大的那个窗口**(只有逻辑模型有;真实模型与 `max_input_tokens` 同值)。
+   * **成员里最大的那个窗口**(只有聚合模型有;真实模型与 `max_input_tokens` 同值)。
    *
    * 为什么要单列:压缩分块时块大小是按窗口算的,按最小值切会让 1M 成员也只能
    * 收 32k 的块(块数翻几倍、压缩慢几倍)。有了这个值,调用方可以按「真实模型
@@ -221,14 +221,14 @@ export interface ModelEntry {
   max_output_tokens?: number;
   supports_vision?: boolean;
   /**
-   * 该模型**支持的思考强度档位**(用户 m09937:「设计逻辑模型的 reasoning_efforts
+   * 该模型**支持的思考强度档位**(用户 m09937:「设计聚合模型的 reasoning_efforts
    * 返回值」)。三态:
    * - `null` = 未知(上游没给档位表)—— 网关不拦,客户端给什么发什么;
    * - `[]`   = 各档成员的交集为空 ⇒ 没有任何档位是所有档都支持的;
-   * - 非空   = 逻辑模型是各档成员能力表的**交集**(只算「已知」的成员)。
+   * - 非空   = 聚合模型是各档成员能力表的**交集**(只算「已知」的成员)。
    *
    * ⚠️ 这是**展示用的安全边界**,不是硬保证:网关在真实请求里仍按**当轮真实模型**
-   * 自己的能力表逐档匹配(同一逻辑模型的不同档位可能给出不同的结果)。
+   * 自己的能力表逐档匹配(同一聚合模型的不同档位可能给出不同的结果)。
    */
   reasoning_efforts?: string[] | null;
   /**
@@ -473,7 +473,7 @@ export interface UpstreamRequest {
    *
    * **只在进程内用,不进上游报文体**(`bodyFor` 是白名单构造,不会带出去)。
    * 目前只有压缩分块会填:块大小按真实模型的窗口算,就得让选路配合,
-   * 否则同一个逻辑模型下 64k 的成员会被分到 160k 的块。
+   * 否则同一个聚合模型下 64k 的成员会被分到 160k 的块。
    *
    * 缺省/0 = 不约束 —— 普通对话一个字都不受影响。
    */
@@ -641,7 +641,7 @@ export interface GatewayOptions {
  * - request:请求体原文(可能较大;供 content_mode 裁剪 —— full/edges/structure)。
  */
 export interface RequestDoneInfo {
-  /** 客户端请求的模型名(逻辑模型或真实模型直连名)。 */
+  /** 客户端请求的模型名(聚合模型或真实模型直连名)。 */
   model: string;
   stream: boolean;
   ok: boolean;

@@ -6,7 +6,7 @@
  * - `registry.listRealModels()` 已被 `maskedSnapshot()` 摘掉关闭渠道的行；
  * - `db.realModel.list()` 无条件把**全部**行覆盖回来。
  *
- * 于是渠道关掉后：模型总览（`getDeployments`）仍列出该渠道的模型、逻辑模型
+ * 于是渠道关掉后：模型总览（`getDeployments`）仍列出该渠道的模型、聚合模型
  * 档位仍解析得到、`/v1/models` 也还看得见 —— 而且 `live` 照算 `true`
  * （端点由 `registry.listAccounts()` 推导，账号本就不受渠道屏蔽）。
  *

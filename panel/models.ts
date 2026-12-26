@@ -2,12 +2,12 @@
  * 模型面板域 —— 从 assembly.ts 的 createPanel 闭包拆出(重构第六刀)。
  *
  * 职责:模型这一侧的全部读写 ——
- *   - 逻辑模型(抽象模型):`getLogicalModels` / `writeLogicalModel` /
+ *   - 聚合模型(抽象模型):`getLogicalModels` / `writeLogicalModel` /
  *     `removeLogicalModel`(成员有序 = priority,写库后 syncRegistry 即刻生效)
  *   - 模型部署列表与暴露:`getDeployments` / `setDeploymentExposure` /
  *     `setModelExposure`(真写 db.real_model.hidden,重启不丢)
  *   - 供应商侧:`getModelProviders` / `upsertModelProvider` /
- *     `removeModelProvider`(含密钥在场与逻辑模型成员摘除)
+ *     `removeModelProvider`(含密钥在场与聚合模型成员摘除)
  *
  * 边界:
  *   - `realModelMap` / `modelViewOf` / `stripMemberFromLogicalModels`
@@ -60,7 +60,7 @@ export interface ModelsDomainDeps {
   realModelMap: (pid?: string) => Map<string, ModelView>;
   /** 单模型查找。 */
   modelViewOf: (provider: string, model: string) => ModelView | undefined;
-  /** 从所有逻辑模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
+  /** 从所有聚合模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
   stripMemberFromLogicalModels: (targetRealModelId: string) => number;
   /** stats_daily 最大日期(= 数据里"今天";无数据 → null)。 */
   lastStatsDay: () => string | null;
@@ -115,7 +115,7 @@ export interface ModelsDomain {
 }
 
 export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): ModelsDomain {
-  /** 包含该真实模型的逻辑模型名(唯一真源 = db.logical_model)。 */
+  /** 包含该真实模型的聚合模型名(唯一真源 = db.logical_model)。 */
   const logicalGroupsContaining = (provider: string, model: string): string[] => {
     const out: string[] = [];
     const contains = (members: Array<{ provider: string; model: string }>): boolean =>
@@ -266,7 +266,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         const members = parseDbMembers(row?.members ?? null);
 
         // ── 思考强度档位:各档成员能力表的**交集**(用户 m09937)──────────────
-        // 口径理由:调度可能选中链里任何一档,所以「这条逻辑模型能安全接受哪些
+        // 口径理由:调度可能选中链里任何一档,所以「这条聚合模型能安全接受哪些
         // 档位」= 每一档都支持的那些。任一档明说不支持(`[]`)⇒ 整条 `[]`;
         // 全都没给(`null`)⇒ `null`(不拦);其余取非空名单的交集。
         // ⚠️ 这是**展示用**的安全边界,不是硬保证:网关仍按当轮真实模型逐档匹配。
@@ -276,7 +276,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         const reasoningEfforts: string[] | null = (() => {
           if (memberEfforts.length === 0) return null;
           const known = memberEfforts.filter((e): e is string[] => e !== null);
-          // 有任一档明说不支持 ⇒ 整条逻辑模型不可用思考。
+          // 有任一档明说不支持 ⇒ 整条聚合模型不可用思考。
           if (known.some((e) => e.length === 0)) return [];
           if (known.length === 0) return null; // 一档都没给过档位表 ⇒ 不拦
           let acc: string[] = [...known[0]];
@@ -289,7 +289,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         })();
 
         // ⚠️ **一行 = 一个档位成员(真实模型)**,不是 (成员 × 账号) ——
-        // 逻辑模型列表的 `deployments[]` 下标就是 priority(D13),
+        // 聚合模型列表的 `deployments[]` 下标就是 priority(D13),
         // 账号明细放在 `accounts[]` 里。按账号展开会让 3 账号的 sensenova
         // 同一个档位出现 3 遍,`order` 也就不再是成员优先级。
         const deployments: LogicalDeployment[] = [];
@@ -307,7 +307,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
               cooldown_remaining_s: inCd
                 ? Math.max(0, Math.round((rec.cooldownUntil - wallNow()) * 10) / 10)
                 : 0,
-              quota_remaining: null, // 逻辑模型页不查额度(同位置给 null)
+              quota_remaining: null, // 聚合模型页不查额度(同位置给 null)
             };
           });
           const first = accounts[0];
@@ -324,7 +324,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
             listed: !hidden,
             exposed: !hidden,
             exposed_note: hidden ? "hidden(仅不纳入模型列表,仍可调用)" : null,
-            // ⚠️ 这里给**真实值**(恒 false 的话只是占位):逻辑模型页的
+            // ⚠️ 这里给**真实值**(恒 false 的话只是占位):聚合模型页的
             // 「全视觉 / 有视觉」徽章全靠它,恒 false 会让徽章永远不出现。
             supports_vision: mv?.supportsVision ?? null,
             supported_reasoning_efforts: mv?.supportedReasoningEfforts ?? null,
@@ -370,7 +370,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
       return out;
     },
     /**
-     * 写逻辑模型 —— 对齐既有的写入语义。
+     * 写聚合模型 —— 对齐既有的写入语义。
      *
      * ⚠️ **逐档校验「已登记」**:逐成员查
      * `real_model`,未登记直接 400。不校验的话可以写进一条指向空气的档位 ——
@@ -383,7 +383,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
      */
     async writeLogicalModel(input: LogicalModelsWriteInput): Promise<ApiResult> {
       const name = String(input?.model_name ?? "").trim();
-      if (!name) return { ok: false, message: "逻辑模型名不能为空" };
+      if (!name) return { ok: false, message: "聚合模型名不能为空" };
       const members = membersFromInput(input ?? {});
       // 逐档校验已登记(允许 0 档)。
       const dangling: string[] = [];
@@ -437,7 +437,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
     async removeLogicalModel(name: string): Promise<ApiResult> {
       const modelName = String(name ?? "").trim();
       if (!ctx.db.logicalModel.get(modelName)) {
-        return { ok: false, message: `逻辑模型 ${modelName} 不存在` };
+        return { ok: false, message: `聚合模型 ${modelName} 不存在` };
       }
       ctx.db.logicalModel.delete(modelName);
       // ⚠️ 删除后必须失效调度缓存:AppSchedulerRepo 现在只读 db,
@@ -445,7 +445,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
       // 不 invalidate 的话删掉的模型还留在链缓存里被调度。
       ctx.scheduler.invalidate();
       ctx.syncRegistry(); // 索引跟上库 → 页面立刻不再列出它
-      return { ok: true, message: `已删除逻辑模型 ${modelName}`, changed: [modelName] };
+      return { ok: true, message: `已删除聚合模型 ${modelName}`, changed: [modelName] };
     },
     async getDeployments(): Promise<DeploymentList> {
       const nowS = wallNow();
@@ -918,7 +918,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
      * 用户删完再进模型总览,模型还在;凭据也还在库里躺着。
      *
      * 级联顺序:
-     * 1. 先把该 provider 的每一个真实模型从所有逻辑模型档链里**连锁摘除**(保序);
+     * 1. 先把该 provider 的每一个真实模型从所有聚合模型档链里**连锁摘除**(保序);
      * 2. 删 `real_model` 行;
      * 3. 删 vault 里的凭据行;
      * 4. 删 `provider` 行。

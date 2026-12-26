@@ -23,7 +23,7 @@ function makeTmpDir(): string {
 }
 
 /**
- * 播种一个**真渠道**(astudio)的 provider + 账号 + 一条最小可用的逻辑模型。
+ * 播种一个**真渠道**(astudio)的 provider + 账号 + 一条最小可用的聚合模型。
  *
  * 用 astudio 而不是随便一个 `stub`:它曾是 CHANNEL_ROWS 的受管辖渠道之一；
  * 2026-12-17 清理渠道行后，受管辖集合改由 `setChannelLive` 实际登记决定，
@@ -62,7 +62,7 @@ function seedChannel(dbPath: string, provider = "astudio"): void {
 
 /**
  * 播种两个渠道(astudio + codearts):codearts 是「从未装行」的回归场景 ——
- * 第二个渠道用独立逻辑模型名,避免与 seedChannel 的 lg1 撞名。
+ * 第二个渠道用独立聚合模型名,避免与 seedChannel 的 lg1 撞名。
  */
 function seedTwoChannels(dbPath: string): void {
   seedChannel(dbPath, "astudio");

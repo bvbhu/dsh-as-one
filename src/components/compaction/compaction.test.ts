@@ -90,7 +90,7 @@ describe("config: 纯函数校验（替代 schemastery/zod）", () => {
     })).toThrow(/duplicate pool route/);
   });
 
-  it("压缩逻辑模型复用 route.compact(不再有 compaction.logicalModel/tiers)", () => {
+  it("压缩聚合模型复用 route.compact(不再有 compaction.logicalModel/tiers)", () => {
     const settings: Record<string, string> = {
       "compaction.promptMode": "anchored",
       "route.compact": "free",
@@ -103,7 +103,7 @@ describe("config: 纯函数校验（替代 schemastery/zod）", () => {
     expect(cfg.promptMode).toBe("anchored");
     expect(cfg.logicalModel).toBe("free");
     expect(cfg.tiers).toEqual([]);
-    // 选了压缩逻辑模型就启用（不再有独立开关；旧 enabled=0 被忽略）。
+    // 选了压缩聚合模型就启用（不再有独立开关；旧 enabled=0 被忽略）。
     expect(cfg.enabled).toBe(true);
   });
 

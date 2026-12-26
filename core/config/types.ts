@@ -82,7 +82,7 @@ export function isProviderProtocol(value: unknown): value is ProviderProtocol {
 // 策略
 // ===========================================================================
 
-/** 逻辑模型选路策略(机器键)。 */
+/** 聚合模型选路策略(机器键)。 */
 export const SCHEDULER_STRATEGIES = [
   "due-first",
   "random",
@@ -313,7 +313,7 @@ export interface RealModelDefinition {
 }
 
 // ===========================================================================
-// 逻辑模型(档链)
+// 聚合模型(档链)
 // ===========================================================================
 
 /**
@@ -328,7 +328,7 @@ export interface ChainMember {
 }
 
 /**
- * 逻辑模型定义 —— 镜像 ``logical_model`` 表(schema.sql L168-172)。
+ * 聚合模型定义 —— 镜像 ``logical_model`` 表(schema.sql L168-172)。
  *
  * ``members`` 是**有序**的:下标 0 优先级最高。
  */

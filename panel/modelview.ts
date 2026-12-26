@@ -4,7 +4,7 @@
  * 为什么单独一个文件:这套东西被**三个域**同时用 ——
  *   - 渠道域(assembly-channels.ts)的 `realModelMap` / `modelViewOf` 注入
  *   - 模型域(assembly-models.ts)的所有读写方法
- *   - assembly.ts 模块级的 `/v1/models` 清单、逻辑模型 token 钳制
+ *   - assembly.ts 模块级的 `/v1/models` 清单、聚合模型 token 钳制
  * 放在任何一个域里都会造成域与域互引,所以提到共用的最底层。
  *
  * 只放纯映射:注册表/db 行 → 内存视图。不摸网络、不摸面板状态。
@@ -107,7 +107,7 @@ export function serializeReasoningEfforts(
  * - `db.realModel.list()` 无条件把**全部**行覆盖回来(❌)。
  *
  * 于是渠道子组件关掉后,注册表摘了、db 又加回来,`getDeployments` /
- * 逻辑模型档位 / `/v1/models` 全都还看得见它,`live` 也照算 `true`
+ * 聚合模型档位 / `/v1/models` 全都还看得见它,`live` 也照算 `true`
  * (端点由 `registry.listAccounts()` 推导,而账号本就不受渠道屏蔽)。
  *
  * 现在把判据**下沉到这里**,两路同源:关闭渠道的行连 overlay 都不参与。

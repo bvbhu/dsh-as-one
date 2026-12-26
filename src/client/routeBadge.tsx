@@ -11,7 +11,7 @@
  *
  * ## 为什么显示「当前」而不是「上次」
  *
- * 用户选的是**逻辑模型**(`auto` / `free` / 自建档链),真正应答的是链里某个真实
+ * 用户选的是**聚合模型**(`auto` / `free` / 自建档链),真正应答的是链里某个真实
  * 模型;选路发生在网关内部、请求时刻(亲和 / 抢占 / 失败换成员),DSH 侧完全看不到。
  * 上一版显示的是「上次已结束请求命中的真实模型」—— 用户看了一天的过去式,否掉了。
  *
@@ -88,7 +88,7 @@ function realNameOf(route: SessionCurrentRoute): string {
 }
 
 /**
- * 逻辑模型的**人话名字**(不含「→」那半边)。
+ * 聚合模型的**人话名字**(不含「→」那半边)。
  *
  * 服务端填的 `logical_display_name` 是 `logical_model.display_name`(库里没有时
  * 它已回退成逻辑名,所以有值时就是人话)。老宿主没这个字段时退回 `logical_model`
@@ -99,10 +99,10 @@ export function logicalLabelOf(route: SessionCurrentRoute): string | null {
   return name !== null && name !== "" ? name : null;
 }
 
-/** 徽标正文:逻辑模型带「→ 真实模型」,直连真实模型只显示它自己。 */
+/** 徽标正文:聚合模型带「→ 真实模型」,直连真实模型只显示它自己。 */
 export function labelOf(route: SessionCurrentRoute): string {
   const real = realNameOf(route);
-  // 逻辑模型的人话名由服务端给(`logical_model.display_name`,查不到时它已回退
+  // 聚合模型的人话名由服务端给(`logical_model.display_name`,查不到时它已回退
   // 成逻辑名);老宿主没有这个字段时退回 `logical_model`。
   const logical = route.is_logical ? logicalLabelOf(route) : null;
   return logical !== null ? `${logical} → ${real}` : real;
@@ -205,11 +205,11 @@ export function AsOneCurrentModelBadge(
         {route.in_flight ? "正在使用" : "预计使用"}
       </span>
       {/*
-        供应商标签 —— 2026-11-18 用户定案：**不要和逻辑模型挨在一起**。
-        逻辑模型名是用户自己起的（可能本身就叫「OpenRouter Free」），
-        再在它前面贴一枚「OpenRouter」小标签，看起来像逻辑模型名的一部分，
-        分不清哪是逻辑模型、哪是渠道。所以挪到「→ 真实模型」这一侧：
-        视觉上变成「逻辑模型 → 供应商 真实模型」。
+        供应商标签 —— 2026-11-18 用户定案：**不要和聚合模型挨在一起**。
+        聚合模型名是用户自己起的（可能本身就叫「OpenRouter Free」），
+        再在它前面贴一枚「OpenRouter」小标签，看起来像聚合模型名的一部分，
+        分不清哪是聚合模型、哪是渠道。所以挪到「→ 真实模型」这一侧：
+        视觉上变成「聚合模型 → 供应商 真实模型」。
       */}
       <span
         style={{

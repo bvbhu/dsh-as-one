@@ -288,14 +288,14 @@ export function canFailover(gerr: UpstreamError, provider?: string): boolean {
 }
 
 /**
- * **逻辑模型**(抽象模型:auto / free / 用户自建的档链)的成员换档判据 ——
- * 2026-11-01 用户定案:「逻辑模型内出现错误自动切换模型,失败时不报错,
+ * **聚合模型**(抽象模型:auto / free / 用户自建的档链)的成员换档判据 ——
+ * 2026-11-01 用户定案:「聚合模型内出现错误自动切换模型,失败时不报错,
  * 直接换成员模型」。
  *
  * 与 {@link canFailover} 的差别只有两条,但都关键:
  *
  * 1. **不受 `RetryPolicy` 白名单约束**。直连真实模型的换档是「换一把钥匙」,
- *    值不值得试取决于错误码(`retry.codes`);逻辑模型的换档是「换一个**模型**」
+ *    值不值得试取决于错误码(`retry.codes`);聚合模型的换档是「换一个**模型**」
  *    —— 成员之间连厂商都不同,上一台的 401(`retryable=false`)只说明**那一把
  *    钥匙坏了**,下一台完全可能正常。用错误码白名单去否决换成员,等于把
  *    「链上还有 5 个健康成员」这种情况也判成整体失败。
@@ -303,7 +303,7 @@ export function canFailover(gerr: UpstreamError, provider?: string): boolean {
  *    {@link isStickyNoSwitchProvider} 的语义是「换**账号**没意义」;而这里换的是
  *    **成员模型**,可能根本是另一个渠道。
  *
- * ⚠️ **2026-12-14 用户定案(全面放宽)**：「逻辑模型遇到任何错误都应该先换挡/
+ * ⚠️ **2026-12-14 用户定案(全面放宽)**：「聚合模型遇到任何错误都应该先换挡/
  * 重试」。原实现有两类错误直接判 `false`,于是错误原样落回 DSH:
  *   · `bad_request`(4xx)—— 但 4xx 里混着「这一家没额度了」(402 积分不足、
  *     WorkRally `insufficient_quota`),换一家完全可能好;
@@ -321,7 +321,7 @@ export function canFailoverMember(
   gerr: UpstreamError,
   opts: { provider: string; alternativeChannel: boolean },
 ): boolean {
-  // ⚠️ 11140 账号级封禁:**逻辑模型的换成员也一律禁止**(2026-11-08)。
+  // ⚠️ 11140 账号级封禁:**聚合模型的换成员也一律禁止**(2026-11-08)。
   // 「换成员」在链上往往就是「同一个 workbuddy 渠道的另一个账号」——
   // 那正是 `note_restricted` 说的「换号继续打同一台设备 → 指纹连坐」。
   // 这一条必须放在**所有**放宽之前:`canFailoverMember` 的本意是「换到别的
@@ -332,8 +332,8 @@ export function canFailoverMember(
 }
 
 // (`LOGICAL_SWITCH_DELAY_S` 常量与 `retry.logical_switch_delay_s` 设置项已于
-// 2026-12-17 用户定案「移除逻辑模型换挡间隔,不同成员一般是不同上游,无意义」
-// 一并删除:逻辑模型换档 delayS 固定 0。)
+// 2026-12-17 用户定案「移除聚合模型换挡间隔,不同成员一般是不同上游,无意义」
+// 一并删除:聚合模型换档 delayS 固定 0。)
 
 // ---------------------------------------------------------------------------
 // 每供应商重试策略引擎接线(2026-12-15,任务卡 docs/provider-retry-policy-task.md)
@@ -508,8 +508,8 @@ export function canFailoverByRule(gerr: UpstreamError, provider?: string): boole
  * - **直连真实模型**:`canFailover`(错误族)+ `RetryPolicy.shouldRetry`(白名单 /
  *   `retryable` 显式否决)+ 指数退避 —— **429 例外**:
  *   走专用退避序列 + 预算闸(见 direct 分支,2026-12-15 §2.7 的 429 连打修复);
- * - **逻辑模型**:{@link canFailoverMember}(换成员)+ **无间隔**(`delayS: 0`),
- *   不走白名单。2026-12-17 用户定案「移除逻辑模型换挡间隔,不同成员一般是不同
+ * - **聚合模型**:{@link canFailoverMember}(换成员)+ **无间隔**(`delayS: 0`),
+ *   不走白名单。2026-12-17 用户定案「移除聚合模型换挡间隔,不同成员一般是不同
  *   上游,无意义」—— 原先的 `retry.logical_switch_delay_s` 设置项与
  *   `LOGICAL_SWITCH_DELAY_S` 常量已删除。
  *
@@ -532,10 +532,10 @@ export function canFailoverByRule(gerr: UpstreamError, provider?: string): boole
  * 这里再生效一遍,11128(重试)/reasoning_effort(直连换档)就会凭空变行为。
  * 有零配置对照单测锁死(test/failover.test.ts「引擎接线:零配置对照」)。
  *
- * ⚠️ **逻辑模型分支不消费规则的重试裁决**:2026-12-14 用户定案「逻辑模型遇到
+ * ⚠️ **聚合模型分支不消费规则的重试裁决**:2026-12-14 用户定案「聚合模型遇到
  * 任何错误都先换挡」—— 而它的动机案例恰恰是 workbuddy 6004(连吃两次后错误
  * 被交回 DSH,而链上别的渠道可用)。规则 `retry:false` 只终审**直连**分支;
- * 「不重试」的意图在逻辑模型上由冷却裁决落实(把出事的账号冷掉,换挡换到的
+ * 「不重试」的意图在聚合模型上由冷却裁决落实(把出事的账号冷掉,换挡换到的
  * 自然是别的成员)。
  *
  * ⚠️ 调用方仍要自己判 `!alreadyTried && attempt < maxAttempts` —— 「这台试过了」
@@ -548,7 +548,7 @@ export function failoverDecision(input: {
   direct: boolean;
   policy: RetryPolicy;
   attempt: number;
-  /** 链上是否还有**别的渠道**、且没试过的成员(逻辑模型判 429 用)。 */
+  /** 链上是否还有**别的渠道**、且没试过的成员(聚合模型判 429 用)。 */
   alternativeChannel: boolean;
   /** 引擎裁决(`providerDecisionOf` 的产物);缺省 = 按纯现有行为走。 */
   engineDecision?: RetryDecision;
@@ -571,7 +571,7 @@ export function failoverDecision(input: {
     return { allowed: false, delayS: 0 };
   }
   // 🔒 本机断网硬闸(2026-12-22 用户定案,与上面的网关自造错误并列):
-  // 直连和逻辑模型两条分支之前统一短路,避免断网时把整条链白跑一遍。
+  // 直连和聚合模型两条分支之前统一短路,避免断网时把整条链白跑一遍。
   if (isLocalNetworkFailure(input.gerr)) {
     return { allowed: false, delayS: 0 };
   }
@@ -644,8 +644,8 @@ export function failoverDecision(input: {
       delayS: input.policy.delayFor(input.attempt),
     };
   }
-  // 🧹 2026-12-17 用户定案「移除逻辑模型换挡间隔,不同成员一般是不同上游,
-  // 无意义」:逻辑模型换档**不留间隔**(delayS: 0)。切换本身就是换去另一家
+  // 🧹 2026-12-17 用户定案「移除聚合模型换挡间隔,不同成员一般是不同上游,
+  // 无意义」:聚合模型换档**不留间隔**(delayS: 0)。切换本身就是换去另一家
   // 上游/另一个成员,等一等只会白白拉长 TTFT(原先 0.2s×attempt 的旧口径与
   // 其设置项 `retry.logical_switch_delay_s` 一并删除)。
   return {

@@ -405,7 +405,7 @@ export default function SenseNovaPage(): React.JSX.Element {
    *  语义:勾上 = 登记(单行 upsert `real_model`),取消 = **删掉那一行**(「勾选即真值」)。
    *  ⚠️ 必须用 `setChannelModel`(单行)而不是 `setChannelModels`(整批替换):
    *  一次只发一行会把其余没在看的模型全删掉。
-   *  ⚠️ 被逻辑模型引用的行删不掉,后端会拒绝并点名;这里原样抛出那句话。
+   *  ⚠️ 被聚合模型引用的行删不掉,后端会拒绝并点名;这里原样抛出那句话。
    *  ⚠️ 失败要回滚:界面已经变了而库里没变,不回滚就是界面撒谎。
    */
   async function commitCatalogEdit(e: ModelTableEdit): Promise<void> {

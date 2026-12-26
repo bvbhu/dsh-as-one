@@ -5,7 +5,7 @@
  * - `core/scheduler/engine-constants.ts` 的 `STRATEGIES`：调度器实际认识的策略；
  * - `core/config/types.ts` 的 `SCHEDULER_STRATEGIES`：配置/面板写入时用来校验的集合。
  *
- * 面板保存逻辑模型走的是**后者**（`panel/models.ts` 从 `config/types.js` 引
+ * 面板保存聚合模型走的是**后者**（`panel/models.ts` 从 `config/types.js` 引
  * `normalizeStrategy`）。task R 当年只把 `fast-due-first` 加进了前者，于是：
  * 用户在下拉里选中「首字优先」→ 保存时 `normalizeStrategy` 认不出 →
  * `DEFAULT_SCHEDULER_STRATEGY`（`random`）→ 库里落成 `random` → 页面显示「随机」。

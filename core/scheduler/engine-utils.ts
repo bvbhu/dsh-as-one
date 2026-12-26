@@ -319,7 +319,7 @@ function coerceSetting(raw: string | null, key: string): number {
   return Number.isInteger(def) ? Math.trunc(value) : value;
 }
 
-/** 逻辑模型判定:repo 有行 → 抽象;不确定 → false(倒向真实)。 */
+/** 聚合模型判定:repo 有行 → 抽象;不确定 → false(倒向真实)。 */
 export function isAbstractModel(repo: SchedulerRepo, model: string): boolean {
   try {
     const row = repo.logicalModelRow(model);

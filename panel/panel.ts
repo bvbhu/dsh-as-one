@@ -169,7 +169,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
   applySensenovaLoginSetting(ctx);
   // 网关状态**每次现读**(不缓存):restartGateway 会换掉 ctx.gatewayState.gateway。
   
-  // 暴露面的内存 overlay(setDeploymentExposure 记录用户意图;持久化由逻辑模型成员表达)。
+  // 暴露面的内存 overlay(setDeploymentExposure 记录用户意图;持久化由聚合模型成员表达)。
   // 模型暴露标记(setModelExposure / setSensenovaExposure)已改为真写 db.real_model.hidden。
   
 
@@ -212,8 +212,8 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
 
   
   /**
-   * 从所有逻辑模型的 `members` 里摘掉 `targetRealModelId`(`"provider/model"`),
-   * 返回摘掉的**成员条数**(跨逻辑模型累加)。对齐
+   * 从所有聚合模型的 `members` 里摘掉 `targetRealModelId`(`"provider/model"`),
+   * 返回摘掉的**成员条数**(跨聚合模型累加)。对齐
    * `api.py:_strip_member_from_logical_models`。
    *
    * ⭐ 为什么必须连锁摘: `logical_model.members` 是 JSON 数组,**没有**
@@ -339,7 +339,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
   // 被没密钥的座位撑大后头部会永远报「冷却 0」。
   const od = createOverviewDomain(ctx, { realModelMap, accountsWithKeySync: chd.accountsWithKeySync });
 
-  // 模型域(第六刀):逻辑模型 / 部署与暴露 / 供应商侧读写。
+  // 模型域(第六刀):聚合模型 / 部署与暴露 / 供应商侧读写。
   // 三个共享闭包走 deps —— 它们也被渠道域与 sensenova 域用,只留一份在这里。
   const md = createModelsDomain(ctx, {
     realModelMap,
@@ -1153,7 +1153,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     checkinOverview: () => checkinOverviewImpl(),
     channelOverview: () => channelOverviewImpl(),
     /**
-     * 调度排序诊断（只读）：某个逻辑模型**真实**的成员排序 + 账号行序。
+     * 调度排序诊断（只读）：某个聚合模型**真实**的成员排序 + 账号行序。
      *
      * 为什么要有它：「路由不对」这类问题从请求日志只能看到「最后选了谁」，
      * 看不到「为什么它排第一」。而 `chQuotaCache` 是模块级缓存，独立脚本
@@ -1288,8 +1288,8 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     
     // ── 用量 ───────────────────────────────────────────────────────────────
     
-    // ── 逻辑模型 ───────────────────────────────────────────────────────────
-    // ⚠️ 逻辑模型唯一真源 = db.logical_model(用户指示:删除后必须从页面消失、
+    // ── 聚合模型 ───────────────────────────────────────────────────────────
+    // ⚠️ 聚合模型唯一真源 = db.logical_model(用户指示:删除后必须从页面消失、
     // 调度必须跟着 db 走;没有任何 JSON 播种源)。
     
     
@@ -1333,7 +1333,7 @@ export function dispatchPanel(panel: Panel, method: string, args: unknown[]): Pr
         String(a[2] ?? "model") as UsageGroup,
         String(a[3] ?? "all") as UsageSource,
       );
-    // 逻辑模型
+    // 聚合模型
     case "getLogicalModels": return panel.getLogicalModels();
     case "writeLogicalModel":
       return panel.writeLogicalModel((a[0] ?? {}) as LogicalModelsWriteInput);

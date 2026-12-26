@@ -226,7 +226,7 @@ describe("previewOrderOf:预览顺序与落定后真实顺序一致(保留)", ()
 });
 
 /**
- * 逻辑模型档链(LogicalModelEditor)单列场景:gap=6、行高 28(可传变高),
+ * 聚合模型档链(LogicalModelEditor)单列场景:gap=6、行高 28(可传变高),
  * 末尾还有一个「＋ 添加档位」按钮参与快照。复刻组件 writeFlatDeltas 序列
  * (含 insertAtAdj)。返回扁平下标 → 非零 delta;行下标 0..n-1,按钮在 n。
  */
@@ -260,7 +260,7 @@ function nodeColumnDeltas(
   return deltas;
 }
 
-describe("逻辑模型档链:单列扁平让位(含末尾添加按钮)", () => {
+describe("聚合模型档链:单列扁平让位(含末尾添加按钮)", () => {
   it("首行下移一格:r1 -34(→0),r2/按钮 0", () => {
     expect(deltaRecord(nodeColumnDeltas(0, 2))).toEqual({ 1: -34 });
   });

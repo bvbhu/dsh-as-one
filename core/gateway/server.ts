@@ -4,7 +4,7 @@
  * 端点集合（组件装配，见 `src/components/api-interface/`）：
  * - `POST /v1/chat/completions` —— OpenAI Chat Completions 语义；
  * - `POST /v1/messages`       —— Anthropic Messages 语义；
- * - `GET  /v1/models`         —— 逻辑模型 + 真实模型并列（本文件提供，
+ * - `GET  /v1/models`         —— 聚合模型 + 真实模型并列（本文件提供，
  *   因为它依赖注入的 `modelProvider`，不属任何「线格式」）。
  *
  * 两个 POST 端点的处理逻辑已整体抽到 `src/components/api-interface/`：

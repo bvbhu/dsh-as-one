@@ -346,7 +346,7 @@ export function createOverviewDomain(ctx: PanelContext, deps: OverviewDomainDeps
     prompt: number;
     completion: number;
     cached: number;
-    /** 是否来自 `stats_daily`(逻辑模型视图的跳过规则只对网关行生效)。 */
+    /** 是否来自 `stats_daily`(聚合模型视图的跳过规则只对网关行生效)。 */
     gateway: boolean;
     /** 端到端耗时累加(ms);外部行恒 0(表里没有耗时列)。 */
     latency_sum_ms: number;
@@ -1065,13 +1065,13 @@ function validateSettingWrites(
       // 分母**,否则页面上「N 个部署 / M 可用 / K 冷却」自相矛盾。
       //
       // `/status.deployments` 是**一行一条**:
-      // - 每个逻辑模型一行(它的档 = 各成员的端点并集);
-      // - 每个「不在任何逻辑模型里」的真实模型再单独一行(直通行)。
+      // - 每个聚合模型一行(它的档 = 各成员的端点并集);
+      // - 每个「不在任何聚合模型里」的真实模型再单独一行(直通行)。
       // 以前这里 `deployments: ready ? 1 : 0` 是占位数字,而 healthy/cooldown
       // 按**端点**算 —— 三个数各说各话。现在按同一行口径统一算:
       // 一行里的端点有任一在冷却 → 这一行算「冷却」,否则算「可用」。
       const nowS = wallNow();
-      // 逻辑模型唯一真源 = db.logical_model(不读 registry 快照)。
+      // 聚合模型唯一真源 = db.logical_model(不读 registry 快照)。
       const dbLogicalRows = ctx.db.logicalModel.list();
       const logicalNames = dbLogicalRows.map((r) => r.name);
       const uniqueLogical = [...new Set(logicalNames)];
@@ -1097,7 +1097,7 @@ function validateSettingWrites(
         rows.push([key]);
       }
       /**
-       * 一行（逻辑模型或直通真实模型）是否算「冷却中」。
+       * 一行（聚合模型或直通真实模型）是否算「冷却中」。
        *
        * 2026-11-07 用户定案：「多key的情况下，所有key都错误才显示冷却」——
        * 与 models.ts 的模型总览行同口径：**所有端点都在冷却**才算这一行冷却；
@@ -1301,8 +1301,8 @@ function validateSettingWrites(
       const tokensOf = (row: UsageStatRow): number => row.prompt + row.completion;
 
       // ⚠️ **group=logical 只计入网关里有逻辑名的行**(S9 定案 2026-10-14 +
-      // 2026-12-19 用户定案「网关外不计入逻辑模型」):外部表本来就没有逻辑
-      // 模型,落进「按逻辑模型」会把 `provider/model` 伪键塞进榜/趋势/供应商环/KPI。
+      // 2026-12-19 用户定案「网关外不计入聚合模型」):外部表本来就没有逻辑
+      // 模型,落进「按聚合模型」会把 `provider/model` 伪键塞进榜/趋势/供应商环/KPI。
       // 既定口径是**没有「其他」桶、直接跳过**;网关直连真实模型(无逻辑名)同样
       // 跳过。group=model 与 source=external 的模型统计不受影响。
       const skipRow = (row: UsageStatRow): boolean =>
@@ -1365,7 +1365,7 @@ function validateSettingWrites(
       };
 
       for (const row of rows) {
-        if (skipRow(row)) continue; // S9:直连行不进逻辑模型视图
+        if (skipRow(row)) continue; // S9:直连行不进聚合模型视图
         const bucketKey = gran === "month" ? row.day.slice(0, 7) : row.day;
         const tokens = tokensOf(row);
         if (tokens > 0 || row.count > 0) activeDays.add(row.day);
@@ -1412,7 +1412,7 @@ function validateSettingWrites(
       const TOP_PROVIDERS = 5;
       const topSeries = sortedSeries.slice(0, TOP_MODELS);
       const displayKeys = new Set(topSeries.map(([k]) => k));
-      // 「其他」哨兵键:NUL 开头,真实模型引用是 `provider/model`、逻辑模型是
+      // 「其他」哨兵键:NUL 开头,真实模型引用是 `provider/model`、聚合模型是
       // 名字,都不可能以 NUL 开头 → 不会撞键(`_OTHER_MODEL` 同值)。
       const OTHER_MODEL_KEY = "\u0000other";
 
@@ -1777,7 +1777,7 @@ function validateSettingWrites(
           displayName = null;
         }
 
-        // 逻辑模型的人话名(`logical_model.display_name`,用户自填的那一列):
+        // 聚合模型的人话名(`logical_model.display_name`,用户自填的那一列):
         // - 库里有 → 用它(如「快速档」之于 `fast`);
         // - 库里没有 / 空串 / 查询异常 → **回退成逻辑名本身**,不留 null ——
         //   徽标的语义是「这格写的是人话,不是键」,裸 `is_logical` 已经把

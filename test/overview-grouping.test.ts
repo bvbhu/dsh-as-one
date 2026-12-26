@@ -128,7 +128,7 @@ describe("groupRecentRequests:三种模式", () => {
     expect(conv7.subs.find((s) => s.realModel === "codearts/a")!.rows.length).toBe(2);
   });
 
-  it("按真实模型:一组一模型;按逻辑模型:logical_model 分组,null → 直连", () => {
+  it("按真实模型:一组一模型;按聚合模型:logical_model 分组,null → 直连", () => {
     const real = groupRecentRequests(rows, "real_model");
     expect(real.map((g) => g.label).sort()).toEqual(["codearts/a", "maas/b", "sensenova/d", "trae/c"]);
     // real_model 模式下不产生二级折叠(组本身就是真实模型)。
@@ -230,7 +230,7 @@ describe("来源列 / 会话列 / 组头摘要", () => {
     expect(sessionLabel(req({ seq: 3, conv: null }))).toBe("—");
   });
 
-  it("组头:真实模型 +N、逻辑模型 +N、来源摘要(含摘要/压缩摘要)", () => {
+  it("组头:真实模型 +N、聚合模型 +N、来源摘要(含摘要/压缩摘要)", () => {
     const rows = [
       withOrigin(req({ seq: 1, conv: "7", real_model_id: "codearts/a", logical_model: "auto" }), {
         purpose: "compaction",
@@ -393,7 +393,7 @@ describe("在途租约来源标签（2026-12-18 / 2026-12-19 口径）", () => {
     expect(shortSessionId("maas/spark-x2.6-4b:lnx-79bbd4e3")).toBe("maas/spark-x2.6-4b:79bbd4e3");
   });
 
-  it("shortSessionId:裸 lnx-<hash>（无逻辑模型前缀）直接露 hash 前 8 位", () => {
+  it("shortSessionId:裸 lnx-<hash>（无聚合模型前缀）直接露 hash 前 8 位", () => {
     expect(shortSessionId("lnx-218fe4179aeca7c1")).toBe("218fe417");
     expect(shortSessionId("free:lnx-6761ca")).toBe("free:6761ca");
   });
@@ -454,7 +454,7 @@ describe("在途租约来源标签（2026-12-18 / 2026-12-19 口径）", () => {
 /**
  * 按会话分组 + bill 压缩独立组（用户 2026-12-11 定案）。
  *
- * 判据来自真实日志实测：bill 调 free* 逻辑模型时 session_id 形如
+ * 判据来自真实日志实测：bill 调 free* 聚合模型时 session_id 形如
  * `free-200k:lnx-<hash>`；而**换挡重试**也会拼前缀
  * （`maas/spark-x2.6-4b:lnx-…`），所以绝不能按「带前缀」判 bill。
  */

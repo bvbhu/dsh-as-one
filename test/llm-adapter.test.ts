@@ -492,10 +492,10 @@ describe("modelInfoOf", () => {
     ).toHaveLength(1);
   });
 
-  it("逻辑模型与真实模型的描述区分开(选择器里靠它认类型)", () => {
+  it("聚合模型与真实模型的描述区分开(选择器里靠它认类型)", () => {
     expect(
       modelInfoOf(entry({ id: "auto", owned_by: "router", litenexus_kind: "logical" })).description,
-    ).toBe("逻辑模型 · 由 router 调度");
+    ).toBe("聚合模型 · 由 router 调度");
     expect(modelInfoOf(entry({ id: "stub/m1", owned_by: "stub" })).description).toBe("真实模型 · stub");
   });
 

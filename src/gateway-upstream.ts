@@ -130,8 +130,8 @@ export interface UpstreamRuntime {
    */
   routes?: () => RerouteSettings;
   /**
-   * 逻辑模型的**最大输出上限** = 成员链中最小的 `max_output_tokens`
-   * (原实现 `_logical_output_cap`)。用于 `max_tokens` 钳制的「逻辑模型级上限」
+   * 聚合模型的**最大输出上限** = 成员链中最小的 `max_output_tokens`
+   * (原实现 `_logical_output_cap`)。用于 `max_tokens` 钳制的「聚合模型级上限」
    * 判定 —— 装配层注入(它才拿得到 registry + db)。
    *
    * 缺省 → 不提供(钳制退回保守的 `min(clientMax, memberCap)`)。
@@ -409,7 +409,7 @@ export function DEFAULT_RETRY_POLICY(abstract: boolean): RetryPolicy {
  * - `retry.max_failover_attempts`(直连换档次数硬顶)→ 换档次数统一为
  *   `max(policy.maxAttempts, 链长)`;
  * - `retry.rate_limit_max_retries`(429 同端点重试上限)→ 改为跟随 `maxAttempts`;
- * - `retry.logical_switch_delay_s`(逻辑模型换档间隔)→ 固定无间隔(0)。
+ * - `retry.logical_switch_delay_s`(聚合模型换档间隔)→ 固定无间隔(0)。
  *
  * 零配置缺省 = 旧常量(见 {@link DEFAULT_FAILOVER_LIMITS})。
  */
@@ -536,10 +536,10 @@ export function sleepMs(ms: number, signal?: AbortSignal): Promise<void> {
  * 客户端带了 + 成员上限有            → min(mtClient, cap)
  * 客户端带了 + 成员上限 None         → mtClient 原样(不放大也不缩小)
  * 成员上限 None                     → 不钳制(缺 / 带都一样透传)
- * 客户端带 == 逻辑模型最大输出上限    → 用**真实成员**的上限(放大到成员能力)
+ * 客户端带 == 聚合模型最大输出上限    → 用**真实成员**的上限(放大到成员能力)
  * ```
  *
- * 最后一条是 2026-10-20 用户定案：harness 带的 `max_tokens` 是**逻辑模型级**
+ * 最后一条是 2026-10-20 用户定案：harness 带的 `max_tokens` 是**聚合模型级**
  * 上限（成员最小值，见 {@link logicalOutputCapOf}）。路由到某个真实成员时,
  * 该成员自己的 `max_output_tokens` 只可能 ≥ 逻辑最小值,于是 `min` 会把能跑的
  * 成员压到最弱成员的水平 —— 比如链 [A(64000), B(32000)],harness 带 32000,
@@ -577,16 +577,16 @@ export function clampMaxTokens(
   }
   if (clientMax === undefined) return memberCap; // 客户端没带 → 用成员真实上限
   if (logicalCap !== null && logicalCap !== undefined && clientMax === logicalCap) {
-    return memberCap; // 客户端带的是逻辑模型级上限 → 放开到真实成员的能力
+    return memberCap; // 客户端带的是聚合模型级上限 → 放开到真实成员的能力
   }
   return Math.min(clientMax, memberCap);
 }
 
 /**
- * 链上是否还有**别的渠道**、且**还没试过**的成员 —— 逻辑模型判 429 换档用。
+ * 链上是否还有**别的渠道**、且**还没试过**的成员 —— 聚合模型判 429 换档用。
  *
  * 为什么需要它:粘性供应商(`isStickyNoSwitchProvider`)的 429 原本一律不换档,
- * 因为「换账号」在同一额度池里没意义。但逻辑模型换的是**成员模型**,可能整个换成
+ * 因为「换账号」在同一额度池里没意义。但聚合模型换的是**成员模型**,可能整个换成
  * 另一家渠道 —— 那种情况下 429 恰恰应该换。判据因此收窄成:只有「剩下的成员全是
  * 同一家」时才不换(换过去只会再吃一次同样的限流)。
  */
@@ -601,9 +601,9 @@ function hasAlternativeChannel(
 }
 
 /**
- * **逻辑模型最大输出上限** = 成员链中**最小的** `max_output_tokens`。
+ * **聚合模型最大输出上限** = 成员链中**最小的** `max_output_tokens`。
  *
- * 2026-10-20 用户定案：客户端(harness)带 `max_tokens` 时带的是**逻辑模型级**
+ * 2026-10-20 用户定案：客户端(harness)带 `max_tokens` 时带的是**聚合模型级**
  * 的上限 —— 它能期望的生成长度被最弱的那个成员钉死,所以取成员最小值。
  *
  * 任一成员查不到上限 → `null` = **不确定**。拿不准就宁可不放大,退回
@@ -701,7 +701,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
   let warnedNoVisionRoute = false;
 
   /**
-   * 逻辑模型级输出上限 —— 见 {@link UpstreamRuntime.logicalOutputCap}。
+   * 聚合模型级输出上限 —— 见 {@link UpstreamRuntime.logicalOutputCap}。
    */
   const logicalOutputCapOf = (logicalName: string): number | null =>
     runtime.logicalOutputCap?.(logicalName) ?? null;
@@ -712,8 +712,8 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
    * 之间改了 `retry.base_backoff_s`,这一次请求的退避序列就变成两段不同斜率的
    * 拼接 —— 那种曲线排查起来毫无头绪。
    *
-   * 抽象模型(逻辑模型)与直连真实模型取**不同的次数上限**:
-   * - 逻辑模型:`retry.logical_max`(默认 1)—— 档链是我们自己编的候选序列,
+   * 抽象模型(聚合模型)与直连真实模型取**不同的次数上限**:
+   * - 聚合模型:`retry.logical_max`(默认 1)—— 档链是我们自己编的候选序列,
    *   换档只是换一条规则,第 1 档不成就该尽快把结论交回调用方;
    * - 直连真实模型:`retry.real_max`(默认 10)—— 换档 = 换账号/换端点,是真的
    *   在绕过上游故障,值得多试几次。
@@ -820,12 +820,12 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
     // 永远返回「无可用上游:all_cooldown」,连上游自己说的 30 秒都不给试。
     const directRequest =
       routerChain.length > 0 && routerChain.every((i) => i.direct === true);
-    // 冷却过滤统一交给 Router.plan 实时健康判定：逻辑模型由 plan 按实时
+    // 冷却过滤统一交给 Router.plan 实时健康判定：聚合模型由 plan 按实时
     // inCooldown 跳过冷却端点，直连保留无视冷却语义（ignoreCooldown: directRequest）。
     // 旧实现用请求开始时拍的快照 initiallyCooledIdsOf 补冷却过滤，但快照来自
     // 调度器链构造时的旧健康状态，运行期新写入的冷却不在快照里；plan 又因
-    // ignoreCooldown:true 跳过实时 inCooldown 检查 → 逻辑模型再次选中冷却端点
-    // （用户 2026-12-20 报「冷却没持久化/逻辑模型无视冷却请求」）。
+    // ignoreCooldown:true 跳过实时 inCooldown 检查 → 聚合模型再次选中冷却端点
+    // （用户 2026-12-20 报「冷却没持久化/聚合模型无视冷却请求」）。
 
     /**
      * 解析单张图 —— 发一次「单图解析」请求,成功返回转写文字,失败返回 `null`。
@@ -1024,14 +1024,14 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         // 只会被再抢一次 —— 反复抢、反复换,直到预算耗尽。换档的语义是
         // 「去**别的**模型」,不是「跟抢占者抢同一个位置」。
         const preemptedEndpoints = new Set<string>();
-        // ⚠️ 次数上限取自 `RetryPolicy`(逻辑模型 `retry.logical_max` / 直连
+        // ⚠️ 次数上限取自 `RetryPolicy`(聚合模型 `retry.logical_max` / 直连
         // `retry.real_max`),不再是硬编码的 3 —— 直连真实模型换档 = 换账号,
         // 值得多试几次(默认 10)。
         const policy = policyOf(!directRequest);
         // 预算策略(Retry-After 封顶项):请求开头读一次(设置改了下次请求生效,
         // 本请求内前后一致)。缺省 = 旧常量(零配置逐字不变)。
         const limits = failoverLimitsOf();
-        // 🧹 2026-12-17 用户定案(覆盖 12-15 的分叉):`maxAttempts` **直连与逻辑模型统一**
+        // 🧹 2026-12-17 用户定案(覆盖 12-15 的分叉):`maxAttempts` **直连与聚合模型统一**
         // 为 `max(退避/重试次数上限, 链长)`。
         //
         // 语义:只要链上还有没试过的成员就继续试(链长兜底);重试次数取
@@ -1039,7 +1039,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         // 直连的换档硬顶(`retry.max_failover_attempts`)、429 同端点重试上限
         // (`retry.rate_limit_max_retries`)均已随当日精简重试策略一并删除 ——
         // 不再按链长/硬顶夹小。
-        // 逻辑模型的 retry.logical_max 是每个凭据的额外重试次数，不是请求全局预算。
+        // 聚合模型的 retry.logical_max 是每个凭据的额外重试次数，不是请求全局预算。
         // 总尝试数 = 首次 + 配置重试次数；端点通过 triedAttempts 独立计数。
         const maxAttempts = directRequest
           ? Math.max(1, Math.max(policy.maxAttempts, routerChain.length))
@@ -1080,7 +1080,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         const retryPolicies = runtime.providerRetryPolicies?.() ?? [];
         for (let attempt = 1; ; attempt += 1) {
           if (attempt > 1 && sessionId) internalSwitch.noteInternalSwitch(String(sessionId));
-          // ⚠️ **已试过的端点不再选**(2026-12-14 用户定案「逻辑模型遇到错误
+          // ⚠️ **已试过的端点不再选**(2026-12-14 用户定案「聚合模型遇到错误
           // 应该在网关内部换挡,不要直接返回 DSH」):换挡必须真的换到**别的**
           // 端点,而不是在同一台上反复吃同一个错。
           //
@@ -1094,7 +1094,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
           // 这里把 `tried` 显式从链里剔掉(与 `preemptedEndpoints` 同款),
           // 保证每一次尝试都是**一台没试过的端点**;链上真的没有未试端点时
           // plan 返回 null → 走 all_cooldown 出口(交出最后一次上游错误)。
-          // 逻辑模型:每个端点独立预算 maxAttempts(4),按轮次轮换 —— 本轮试过的
+          // 聚合模型:每个端点独立预算 maxAttempts(4),按轮次轮换 —— 本轮试过的
           // 端点先排除,等所有还有预算的端点都试过一轮后清空 tried 再轮回来。
           // 直连:沿用 tried 永久排除(全局换档上限)。
           const exhaustedEndpoints = new Set(
@@ -1131,7 +1131,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             // ⚠️ 桥接后消息里已无图 → needs_vision 自然为 false,
             // 选路走普通的非视觉池(同一口径)。
             needsVision: hasVision(bridged.messages),
-            // ⚠️ 逻辑模型由 Router.plan 实时健康过滤冷却（ignoreCooldown:false）；
+            // ⚠️ 聚合模型由 Router.plan 实时健康过滤冷却（ignoreCooldown:false）；
             // 直连保留无视冷却语义（ignoreCooldown:true）—— 冷却只挡后续请求，
             // 不挡「直连的这一次」(m02240)。
             ignoreCooldown: directRequest,
@@ -1758,9 +1758,9 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
           lastError = gerr;
           // 换档:首块前失败 + 判据允许 + 这台还没试过 + 还有次数预算 → 换一档。
           //
-          // ⚠️ 判据分**两套**(2026-11-01 用户定案「逻辑模型内失败不报错,直接换
+          // ⚠️ 判据分**两套**(2026-11-01 用户定案「聚合模型内失败不报错,直接换
           // 成员模型」):直连真实模型走「错误族 + RetryPolicy 白名单 + 指数退避」;
-          // 逻辑模型走「换成员」口径 —— 不看白名单,429 在有别家成员时也换,间隔
+          // 聚合模型走「换成员」口径 —— 不看白名单,429 在有别家成员时也换,间隔
           // 短。两套判据都在 `failoverDecision` 里,见其注释。
           //
           // 「已经试过」这一条专门防 timeout / connection(不落冷却)时在同一台上打转。
@@ -1813,7 +1813,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             console.warn(
               `[as-one] failover ${attempt}/${maxAttempts} model=${model} ` +
                 `endpoint=${item.endpoint.endpointId} kind=${gerr.kind} ` +
-                `(${directRequest ? "直连" : "逻辑模型换成员"}${sameEndpoint429 ? "/429同端点重试" : ""}): ${gerr.detail} ` +
+                `(${directRequest ? "直连" : "聚合模型换成员"}${sameEndpoint429 ? "/429同端点重试" : ""}): ${gerr.detail} ` +
                 `(等待 ${delayS.toFixed(2)}s 后${sameEndpoint429 ? "重试原端点" : "换档"})`,
             );
             // ⚠️ 2026-12-17:直连 429 的「换档」实际是**同一台重试** ——
@@ -1892,9 +1892,9 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         const limits = failoverLimitsOf();
         // 🔌 每供应商策略表:请求开头读一次(理由同 stream() 的 retryPolicies)。
         const retryPolicies = runtime.providerRetryPolicies?.() ?? [];
-        // 🧹 2026-12-17 用户定案:maxAttempts 直连与逻辑模型统一为
+        // 🧹 2026-12-17 用户定案:maxAttempts 直连与聚合模型统一为
         // `max(策略上限, 链长)`(同 stream() 口径;直连硬顶与 429 专用上限已删)。
-        // 逻辑模型按每个凭据独立预算；直连仍兼容既有的全局换档上限。
+        // 聚合模型按每个凭据独立预算；直连仍兼容既有的全局换档上限。
         const maxAttempts = directRequest
           ? Math.max(1, Math.max(policy.maxAttempts, routerChain.length))
           : 4;
@@ -1913,7 +1913,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         const t0 = performance.now();
         for (let attempt = 1; ; attempt += 1) {
           if (attempt > 1 && sessionId) internalSwitch.noteInternalSwitch(String(sessionId));
-          // ⚠️ **已试过的端点不再选**(2026-12-14 用户定案「逻辑模型遇到错误
+          // ⚠️ **已试过的端点不再选**(2026-12-14 用户定案「聚合模型遇到错误
           // 应该在网关内部换挡,不要直接返回 DSH」):换挡必须真的换到**别的**
           // 端点,而不是在同一台上反复吃同一个错。
           //
@@ -1958,7 +1958,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             // ⚠️ 桥接后消息里已无图 → needs_vision 自然为 false,
             // 选路走普通的非视觉池(同一口径)。
             needsVision: hasVision(bridged.messages),
-            // ⚠️ 逻辑模型由 Router.plan 实时健康过滤冷却（ignoreCooldown:false）；
+            // ⚠️ 聚合模型由 Router.plan 实时健康过滤冷却（ignoreCooldown:false）；
             // 直连保留无视冷却语义（ignoreCooldown:true）—— 冷却只挡后续请求，
             // 不挡「直连的这一次」(m02240)。
             ignoreCooldown: directRequest,
@@ -2462,7 +2462,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
               console.warn(
                 `[as-one] failover ${attempt}/${maxAttempts} model=${model} ` +
                   `endpoint=${item.endpoint.endpointId} kind=${gerr.kind} ` +
-                  `(${directRequest ? "直连" : "逻辑模型换成员"}${sameEndpoint429 ? "/429同端点重试" : ""}): ${gerr.detail} ` +
+                  `(${directRequest ? "直连" : "聚合模型换成员"}${sameEndpoint429 ? "/429同端点重试" : ""}): ${gerr.detail} ` +
                   `(等待 ${delayS.toFixed(2)}s 后${sameEndpoint429 ? "重试原端点" : "换档"})`,
               );
               // 同 stream():直连 429 的实际处置是「等窗口后重敲同一台」——

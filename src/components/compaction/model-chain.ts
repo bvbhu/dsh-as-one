@@ -4,7 +4,7 @@
  * 与 quilt 原版的差别：
  * - **模型来源**：quilt 从 profile YAML 的 provider/model 池读；这里先从
  *   `compaction.logicalModel` 经 as-one `rt.registry.logicalModels` +
- *   `rt.scheduler.chain()` 解析出 tier/models（逻辑模型 members 按序即 tier），
+ *   `rt.scheduler.chain()` 解析出 tier/models（聚合模型 members 按序即 tier），
  *   再由 `compaction.tiers` JSON 覆盖/补充。所有 route 都是 as-one 的
  *   logical model 名或 `provider/model` 直连键。
  * - **并发容量**：`CapacityView` 读 as-one 真实 ledger（增加并发窗口判断）。

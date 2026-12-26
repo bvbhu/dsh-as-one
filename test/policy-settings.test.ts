@@ -10,7 +10,7 @@
  * 已移除(整段删除,不再有断言):
  * - `retry.factor` → 退避递增倍数固定 2;
  * - `retry.reset_deadline_min_lead_s` → 机制删除,reset_deadline 不再参与裁决;
- * - `retry.logical_switch_delay_s` → 逻辑模型换档固定无间隔(delayS 0);
+ * - `retry.logical_switch_delay_s` → 聚合模型换档固定无间隔(delayS 0);
  * - `retry.max_failover_attempts` → maxAttempts 统一 `max(策略上限, 链长)`;
  * - `retry.rate_limit_max_retries` → 429 同端点重试跟随 maxAttempts。
  *
@@ -229,9 +229,9 @@ describe("sensenova 限流恢复时刻(resetAt → 绝对冷却截止)", () => {
   });
 });
 
-// ── 2026-12-17 用户定案「精简重试策略」:逻辑模型换档间隔已移除(delayS 0)──
+// ── 2026-12-17 用户定案「精简重试策略」:聚合模型换档间隔已移除(delayS 0)──
 
-describe("逻辑模型换档无间隔(2026-12-17 定案:不同成员一般是不同上游,无意义)", () => {
+describe("聚合模型换档无间隔(2026-12-17 定案:不同成员一般是不同上游,无意义)", () => {
   it("delayS 固定 0(不再随 attempt 递增),且入参上已无 logicalSwitchDelayS", () => {
     const d = failoverDecision({
       gerr: new UpstreamError(UpstreamErrorKind.Upstream, "boom", { statusCode: 500 }),
@@ -256,7 +256,7 @@ describe("逻辑模型换档无间隔(2026-12-17 定案:不同成员一般是不
 });
 
 // ── 2026-12-17 用户定案:max_failover_attempts 硬顶已移除,换档次数统一为
-//    `max(策略上限, 链长)`(直连与逻辑模型同式)─────────────────────────────
+//    `max(策略上限, 链长)`(直连与聚合模型同式)─────────────────────────────
 
 describe("FailoverLimits(2026-12-17:只剩 maxHonoredRetryAfterS)", () => {
   it("零配置:缺省 = 旧常量 86400", () => {
@@ -265,7 +265,7 @@ describe("FailoverLimits(2026-12-17:只剩 maxHonoredRetryAfterS)", () => {
   });
 
   it("maxAttempts 统一公式:max(策略上限, 链长)(含直连;不再有硬顶夹 min)", () => {
-    // 2026-12-17 用户追加修正:maxAttempts = max(最大重试次数, 链长),直连与逻辑模型统一。
+    // 2026-12-17 用户追加修正:maxAttempts = max(最大重试次数, 链长),直连与聚合模型统一。
     const maxAttemptsOf = (policyMax: number, chainLen: number): number =>
       Math.max(1, Math.max(policyMax, chainLen));
     expect(maxAttemptsOf(10, 3)).toBe(10); // 策略上限更大 → 取策略上限

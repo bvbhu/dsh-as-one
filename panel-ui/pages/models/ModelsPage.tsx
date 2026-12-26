@@ -2,7 +2,7 @@
  * 「模型」聚合频道壳。
  *
  * 子标题顺序(2026-11-07 合并定案):
- *   逻辑模型 → 模型总览 → 渠道 → 兼容供应商
+ *   聚合模型 → 模型总览 → 渠道 → 兼容供应商
  * 「渠道」页把原 Trae / MiniMax / SenseNova 四个子页合成折叠卡列表:
  *   卡头常显余额(读运行期缓存),展开才渲染模型目录与配置(只在打开时拉取)。
  *   WorkBuddy 从导航隐藏(渠道/签到能力仍在,不再单列)。
@@ -27,7 +27,7 @@ export type { ChannelActionSpec };
 export { useModelsActionPublisher } from "./models-action";
 
 export interface ModelsPageProps {
-  /** 初始子页 key(默认「逻辑模型」)。 */
+  /** 初始子页 key(默认「聚合模型」)。 */
   initialSub?: string;
   /** 壳自己的主动作(子页没登记时用;默认无)。 */
   action?: ChannelActionSpec | null;
@@ -36,7 +36,7 @@ export interface ModelsPageProps {
 // 子标题(2026-11-07 合并定案):四个渠道子页合成「渠道」一张卡列表页,
 // WorkBuddy 从导航隐藏(渠道本身仍在,签到/额度照常聚合)。
 const SUBS = [
-  { key: "logical", label: "逻辑模型" },
+  { key: "logical", label: "聚合模型" },
   { key: "overview", label: "模型总览" },
   { key: "channels", label: "渠道" },
   { key: "suppliers", label: "兼容供应商" },

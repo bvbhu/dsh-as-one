@@ -26,7 +26,7 @@ function makeTmpDir(): string {
   return mkdtempSync(join(tmpdir(), "as-one-acct-order-"));
 }
 
-/** 播种 provider + 两个账号 + 一条逻辑模型；不发任何网络请求。 */
+/** 播种 provider + 两个账号 + 一条聚合模型；不发任何网络请求。 */
 function seed(dbPath: string): void {
   const db = openDatabase(dbPath);
   db.provider.insert({ id: "stub", base_url: "http://127.0.0.1:9", protocol: "openai", env_prefix: null });

@@ -650,11 +650,11 @@ describe("设置页长标签卡片布局类", () => {
     expect(panelTs).toContain('"（跟随 DSH 默认模型）"');
     expect(panelTs).toContain("chatDefaultModelOptions()");
     expect(panelTs).toContain("留空 = 跟随 DSH 默认模型；选了就对之后新建的聊天会话生效（已有会话不改）");
-    // 2026-12-09 用户截图定案：下拉只列逻辑模型（value=as-one/<name>，label 带后缀），
+    // 2026-12-09 用户截图定案：下拉只列聚合模型（value=as-one/<name>，label 带后缀），
     // 不再展开 group.members（真实模型过多被卡片底边裁掉）。
     expect(panelTs).not.toContain("for (const member of group.members)");
     expect(panelTs).toContain("`as-one/${group.model}`");
-    expect(panelTs).toContain("（逻辑模型）");
+    expect(panelTs).toContain("（聚合模型）");
     expect(panelTs).toContain("group.display_name ?? group.model");
     expect(panelTs).toContain("a.label.localeCompare(b.label, \"zh-CN\")");
     // §G：yunzai 状态行（读 bot.mhy.yunzai.status，空则不渲染）。

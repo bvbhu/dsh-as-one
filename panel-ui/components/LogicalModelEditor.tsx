@@ -1,5 +1,5 @@
 /**
- * 逻辑模型编辑器 —— 新建与编辑**共用这一份**(模板与文案
+ * 聚合模型编辑器 —— 新建与编辑**共用这一份**(模板与文案
  * 沿用既有设计)。
  *
  * ## 2026-11-15 档链交互重做(用户定案)
@@ -9,7 +9,7 @@
  *   列表描红并把提示改成「松手即删除该档」,避免误操作;
  * - 不再摆 ↑↓✕ 三个按钮;按用户定案**不保留键盘调序/删除**,档链只走拖拽。
  *
- * 2026-12-24 拖拽同步为「指针版 v3」(用户:调度优先级这版可以,同步到逻辑模型档链):
+ * 2026-12-24 拖拽同步为「指针版 v3」(用户:调度优先级这版可以,同步到聚合模型档链):
  * - pointer 事件 + 按下即 setPointerCapture,移动 >4px 才起拖,不再用 HTML5 DnD
  *   (无原生拖影/无克隆卡);
  * - 拖动开始时一次性快照所有顶层项(行 + 末尾「＋ 添加档位」按钮)的几何,
@@ -35,7 +35,7 @@ import {
   nextModelOnProviderChange,
 } from "./logical-model-selection.js";
 
-/** 逻辑模型名合法规则:小写字母开头,可含小写/数字/点/短横线/单下划线(斜杠不许)。 */
+/** 聚合模型名合法规则:小写字母开头,可含小写/数字/点/短横线/单下划线(斜杠不许)。 */
 export const NAME_RE = /^[a-z][a-z0-9._-]*$/;
 
 export const STRATEGY_KEYS = [
@@ -388,7 +388,7 @@ export function LogicalModelEditor({
       {/* 名字:编辑态只读,直接当标题用;新建态 label 包裹,点文字即聚焦输入框 */}
       {creating ? (
         <label className="fieldRow" htmlFor="lm-name">
-          <span className="fieldLabel">逻辑模型名</span>
+          <span className="fieldLabel">聚合模型名</span>
           <input
             id="lm-name"
             className={`input${nameBad ? " inputBad" : ""}`}
@@ -401,22 +401,22 @@ export function LogicalModelEditor({
         </label>
       ) : (
         <div className="fieldRow">
-          <span className="fieldLabel">逻辑模型名</span>
+          <span className="fieldLabel">聚合模型名</span>
           <span className="fieldValue" title={`${name}(改名要删了重建,会破坏已部署的引用)`}>
             {name}
           </span>
         </div>
       )}
 
-      {/* 显示名(用户 m44638):调用串不能改,好看的名字另存一列。留空 = 用逻辑模型名。 */}
+      {/* 显示名(用户 m44638):调用串不能改,好看的名字另存一列。留空 = 用聚合模型名。 */}
       <label className="fieldRow" htmlFor="lm-display-name">
         <span className="fieldLabel">显示名</span>
         <input
           id="lm-display-name"
           className="input"
           type="text"
-          placeholder={name || "留空则用逻辑模型名"}
-          title="只影响列表与 /v1/models 里显示的名字,调用串仍是逻辑模型名;和别的模型撞名时会自动追加供应商区分"
+          placeholder={name || "留空则用聚合模型名"}
+          title="只影响列表与 /v1/models 里显示的名字,调用串仍是聚合模型名;和别的模型撞名时会自动追加供应商区分"
           value={displayName}
           onChange={(e) => onChangeDisplayName?.(e.target.value.trim())}
         />

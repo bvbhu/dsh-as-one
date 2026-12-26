@@ -54,7 +54,7 @@ const ENDPOINT_ROW = {
     supports_vision: false,
   },
   // ⚠️ direct:true 是「直连真实模型」判据（整条链都是 direct 条目）。
-  // 没有它，链会被认成逻辑模型 → 429 走「换成员」分支而非「同端点重试」。
+  // 没有它，链会被认成聚合模型 → 429 走「换成员」分支而非「同端点重试」。
   direct: true,
 };
 

@@ -1,9 +1,9 @@
 /**
- * `/v1/models` 清单的唯一真源 —— 逻辑模型 + 真实模型并列。
+ * `/v1/models` 清单的唯一真源 —— 聚合模型 + 真实模型并列。
  *
  * 为什么放在 `@as-one/panel` 而不是两个宿主各写一份:
  * 这份逻辑以前有**两份逐字副本**(Electron `assembly.ts` 与插件 `models.ts`),
- * 漂移过一次 —— 插件版不过滤 `hidden`、逻辑模型一个能力字段都不带,于是同一个
+ * 漂移过一次 —— 插件版不过滤 `hidden`、聚合模型一个能力字段都不带,于是同一个
  * 「藏起来」的勾选在独立应用里生效、在插件里漏出去(2026-10-30 修)。SQLite 是
  * 唯一真源,清单口径也必须是唯一真源,否则每次改都要记得同步两处。
  *
@@ -11,11 +11,11 @@
  *
  * ── 显示名(用户 m44638 起,2026-11-15 定案)──
  * 每条条目给两个名字,分工明确:
- * - `name`:这个模型**自己**填的人话名(逻辑模型 = `logical_model.display_name`,
+ * - `name`:这个模型**自己**填的人话名(聚合模型 = `logical_model.display_name`,
  *   没填则用 `name`;真实模型 = `real_model.name`,没填则用裸 model 名);
  * - `display_name`:**整张清单摆在一起**后保证互不相同的名字 ——
- *   真实模型**无条件**追加 ` (provider)`(不再"重名才显示");逻辑模型**不追加**
- *   (不带供应商 = 逻辑模型);还撞则追加 `·2` 序号。
+ *   真实模型**无条件**追加 ` (provider)`(不再"重名才显示");聚合模型**不追加**
+ *   (不带供应商 = 聚合模型);还撞则追加 `·2` 序号。
  *   渲染选择器只该用这个字段。
  * `id` 永远不变(它是调用串),所以显示层怎么改都不影响请求路由。
  */
@@ -36,7 +36,7 @@ const labelKey = (s: string): string => s.trim().toLowerCase();
  * 给一批候选显示名做去重标注。
  *
  * @param bases  原始显示名(可能撞车)
- * @param tags   追加的区分串(真实模型 = provider;逻辑模型 = 逻辑名)
+ * @param tags   追加的区分串(真实模型 = provider;聚合模型 = 逻辑名)
  * @param always 与入参等长的标志:**true = 无条件追加 tag**,不掉进「撞名才加」的分支。
  *               真实模型恒为 true(2026-11-15 用户定案:所有真实模型都要显示供应商,
  *               不能只在重名时才显示 —— 选择器里同名与否本该一眼可见,而不是靠
@@ -60,7 +60,7 @@ export function dedupeLabels(
     const tag = tags[i];
     const shouldTag = tag !== null && tag !== undefined && (always?.[i] === true || (keyCount.get(labelKey(base)) ?? 0) > 1);
     let label = shouldTag ? `${base} (${tag})` : base;
-    // 追加 provider 后仍与别的条目撞车(例如有人把逻辑模型显示名填成 `x (y)`):
+    // 追加 provider 后仍与别的条目撞车(例如有人把聚合模型显示名填成 `x (y)`):
     // 用序号兜底,保证清单里显示名唯一 —— 选择器里两条同名是查不出来的。
     if (used.has(labelKey(label))) {
       for (let n = 2; ; n += 1) {
@@ -78,9 +78,9 @@ export function dedupeLabels(
 }
 
 /**
- * 逻辑模型统一声明的思考强度(2026-11-02 用户定案)。
+ * 聚合模型统一声明的思考强度(2026-11-02 用户定案)。
  *
- * ⚠️ 为什么是**完整规范阶梯**而不是成员交集:逻辑模型是**抽象层**,真正发请求时
+ * ⚠️ 为什么是**完整规范阶梯**而不是成员交集:聚合模型是**抽象层**,真正发请求时
  * 网关按**当轮选中的真实成员**自己的能力表钳制(见
  * `@as-one/core/src/gateway/reasoning-effort.ts`:一条全局规范阶梯
  * `off < low < medium < high < max` + 模型声明能力子集 + 运行时最近档位钳制)。
@@ -91,27 +91,27 @@ export function dedupeLabels(
 const LOGICAL_REASONING_EFFORTS: string[] = ["low", "medium", "high", "max"];
 
 /**
- * 构建 `/v1/models` 的条目清单(逻辑模型在前,真实模型按 provider/model 字典序)。
+ * 构建 `/v1/models` 的条目清单(聚合模型在前,真实模型按 provider/model 字典序)。
  *
  * 能力字段的聚合口径(两份宿主必须一致,写死在这里):
  * - `max_input_tokens` = 各档成员窗口的**最小值** —— 链里最窄的那档决定能塞多少;
  * - `supports_vision` = **任一档支持即声明** —— 带图请求总会被某一档消化;
- * - `reasoning_efforts` = 逻辑模型**统一声明完整规范阶梯**(见
+ * - `reasoning_efforts` = 聚合模型**统一声明完整规范阶梯**(见
  *   {@link LOGICAL_REASONING_EFFORTS}),真实模型 = 自己库里的能力表;
- * - `reasoning_allows_off` = 逻辑模型恒为 `true`,真实模型 = 自己库里的列。
+ * - `reasoning_allows_off` = 聚合模型恒为 `true`,真实模型 = 自己库里的列。
  *
- * ⚠️ 去重口径一致:真实模型的 id 若已被某个逻辑模型名占用,跳过
+ * ⚠️ 去重口径一致:真实模型的 id 若已被某个聚合模型名占用,跳过
  * (同一名字不能既是抽象模型又是真实模型)。
  *
- * ⚠️ 逻辑模型唯一真源 = `db.logical_model`(不读 registry —— 否则面板删掉的
- * 模型仍会出现);空成员的逻辑模型**不列**(列出去也调不通)。
+ * ⚠️ 聚合模型唯一真源 = `db.logical_model`(不读 registry —— 否则面板删掉的
+ * 模型仍会出现);空成员的聚合模型**不列**(列出去也调不通)。
  */
 export function listModelEntries(
   registry: ProviderRegistry,
   db: AsOneDatabase,
   providersWithCredentials: ReadonlySet<string>,
 ): ModelEntry[] {
-  // 各真实模型的窗口/视觉能力事实(独立取一次,供逻辑模型聚合复用)。
+  // 各真实模型的窗口/视觉能力事实(独立取一次,供聚合模型复用)。
   const windowOf = new Map<string, number>();
   const visionOf = new Map<string, boolean>();
   for (const mv of realModelMapOf(registry, db).values()) {
@@ -120,7 +120,7 @@ export function listModelEntries(
     visionOf.set(key, mv.supportsVision);
   }
 
-  // ── 1. 逻辑模型 ────────────────────────────────────────────────────────────
+  // ── 1. 聚合模型 ────────────────────────────────────────────────────────────
   const logical: Array<{
     row: { name: string; members: string; display_name?: string | null };
     members: Member[];
@@ -169,11 +169,11 @@ export function listModelEntries(
   // - 真实模型 → provider(`deepseek-flash (sensenova)`):**无条件追加** ——
   //   2026-11-15 用户定案,所有真实模型都显示供应商,不再"重名才显示"。
   //   选择器里"这家还是那家"应当一眼可见,而不是靠"没写供应商说明恰好没重名"去猜。
-  // - 逻辑模型 → **永不**追加(2026-11-15 用户定案):"不带供应商"本身就是「这是逻辑模型」
-  //   的标识 —— 带 `(provider)` 的是真实模型,不带的是逻辑模型。两条逻辑模型撞同名时
+  // - 聚合模型 → **永不**追加(2026-11-15 用户定案):"不带供应商"本身就是「这是聚合模型」
+  //   的标识 —— 带 `(provider)` 的是真实模型,不带的是聚合模型。两条聚合模型撞同名时
   //   仍由 {@link dedupeLabels} 的 `·2` 序号兜底,保证清单里显示名唯一。
   const tags: (string | null)[] = [...logical.map(() => null), ...realRows.map(({ mv }) => mv.provider)];
-  /** 真实模型恒为 true:只看"要不要加",不看"是否撞名"。逻辑模型没有 tag,恒不加。 */
+  /** 真实模型恒为 true:只看"要不要加",不看"是否撞名"。聚合模型没有 tag,恒不加。 */
   const alwaysTagged: boolean[] = [...logical.map(() => false), ...realRows.map(() => true)];
   const labels = dedupeLabels(bases, tags, alwaysTagged);
 
@@ -234,15 +234,15 @@ export async function providersWithCredentials(
 }
 
 /**
- * 按 id 解析**单个**模型条目(逻辑模型名或 `provider/model` 直连键)。
+ * 按 id 解析**单个**模型条目(聚合模型名或 `provider/model` 直连键)。
  *
  * ⚠️ 与 {@link listModelEntries} 的关键差别:**不过滤 `hidden`、不要求凭据在场**。
  * 那份清单是给**模型选择器 GUI** 用的(藏起来的模型不显示是对的);但运行期
  * 解析(`resolveModel`/`prepareCall`)不能用同一份清单 —— 压缩组件会直连
- * 逻辑模型的**隐藏成员**(如 `maas/spark-x2.6-4b`),按清单解析会 404
+ * 聚合模型的**隐藏成员**(如 `maas/spark-x2.6-4b`),按清单解析会 404
  * 「As One 没有这个模型」(2026-11-21 web profile 实测,free 三成员全挂)。
  *
- * 解析顺序:逻辑模型(db.logical_model,空成员不算)→ 真实模型
+ * 解析顺序:聚合模型(db.logical_model,空成员不算)→ 真实模型
  * (registry+db overlay,**无视 hidden**)。找不到 → undefined。
  */
 export function resolveModelEntry(
@@ -253,7 +253,7 @@ export function resolveModelEntry(
   const wanted = id.trim();
   if (wanted === "") return undefined;
 
-  // ── 逻辑模型 ──
+  // ── 聚合模型 ──
   const logicalRow = db.logicalModel.get(wanted);
   if (logicalRow !== null && logicalRow !== undefined) {
     const members = parseDbMembers(logicalRow.members);

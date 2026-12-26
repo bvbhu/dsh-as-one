@@ -72,9 +72,9 @@ export interface ChannelsSyncDeps {
   /** 额度单飞(账号 → 进行中的探测)。 */
   chQuotaInflight: Map<string, Promise<QuotaSnapshot | null>>;
   /**
-   * 删除已登记模型前摘除逻辑模型引用（对齐 `setChannelModels` 的整批删行口径）。
+   * 删除已登记模型前摘除聚合模型引用（对齐 `setChannelModels` 的整批删行口径）。
    * 由装配层注入，避免同步域直接调用装配层的 `panel.ts` 闭包。
-   * 返回摘掉成员记录的条数（跨逻辑模型累加）。
+   * 返回摘掉成员记录的条数（跨聚合模型累加）。
    */
   stripMemberFromLogicalModels: (targetRealModelId: string) => number;
   /**
@@ -835,8 +835,8 @@ export function createChannelsSyncDomain(
    * ⚠️ 只更新不插入:新模型默认不勾选(不写库),这是用户 2026-12-16 定案第 2 条。
    *
    * ⚠️ 删除口径(用户 2026-12-16 定案第 1 条):非空目录里「已登记但没列出来」的行
-   * **一律删除**,包含 hidden 行、被逻辑模型引用的行 —— 后者先按 `setChannelModels`
-   * 同款做法摘除逻辑模型成员再删行,不留悬空档位。
+   * **一律删除**,包含 hidden 行、被聚合模型引用的行 —— 后者先按 `setChannelModels`
+   * 同款做法摘除聚合模型成员再删行,不留悬空档位。
    * **空 entries 绝不删**(第 3 条):空结果 ≠ 清空,某轮目录为空就删光勾选是灾难;
    * 拉目录失败由 `runCatalogSegment` 捕获,根本不会走到这里。
    * 删除后同步注册表/调度缓存/内存目录缓存,避免「库里已删、页面还勾着」。
@@ -980,7 +980,7 @@ export function createChannelsSyncDomain(
         });
     }
     // ⚠️ 空 entries = 「这轮没拿到有效目录」，一个都不删（用户 2026-12-16 定案第 3 条）。
-    // 隐藏行、被逻辑模型引用的行同样删 —— 用户明确选了 setChannelModels 口径。
+    // 隐藏行、被聚合模型引用的行同样删 —— 用户明确选了 setChannelModels 口径。
     if (entries.length > 0) {
       const listed = new Set(entries.map((e) => e.id));
       const stale = ctx.db.realModel.listByProvider(pid).filter((r) => !listed.has(r.model));

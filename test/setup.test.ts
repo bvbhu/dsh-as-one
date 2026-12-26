@@ -116,7 +116,7 @@ describe("setupAsOne", () => {
     expect(rt.registry.listProviders()).toHaveLength(1);
     expect((await rt.listModels()).map((m) => m.id).sort()).toEqual(["lg1", "stub/m1"]);
 
-    // 逻辑模型链:1 个成员 × 1 个启用账户 = 1 条端点
+    // 聚合模型链:1 个成员 × 1 个启用账户 = 1 条端点
     const chain = rt.scheduler.chain("lg1");
     expect(chain).toHaveLength(1);
     expect(chain[0].endpoint.provider).toBe("stub");

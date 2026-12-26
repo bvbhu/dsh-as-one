@@ -345,7 +345,7 @@ export function createPanelApi(): PanelRendererApi {
     ) {
       return call<UsageHistory>("getUsageHistory", range, granularity, group, source);
     },
-    // 逻辑模型
+    // 聚合模型
     async getLogicalModels() {
       return call<LogicalModelGroup[]>("getLogicalModels");
     },
@@ -472,7 +472,7 @@ export function createPanelApi(): PanelRendererApi {
     async setChannelModels(provider: string, models: ChannelModelSpec[]) {
       return call<ApiResult>("setChannelModels", provider, models);
     },
-    /** 调度排序诊断（只读）：看某个逻辑模型「为什么这样排」。 */
+    /** 调度排序诊断（只读）：看某个聚合模型「为什么这样排」。 */
     async getSchedulerPlan(logicalName: string) {
       return call<{
         logical_model: string;

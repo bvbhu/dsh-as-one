@@ -5,12 +5,12 @@
  *
  * 这两条判据决定「一次失败之后,用户的请求是**换一台机器继续**还是**直接报错**」,
  * 但它们藏在一大坨流式代码里,靠端到端测试根本覆盖不到(要造多供应商上游)。
- * 2026-11-01 用户定案:「逻辑模型内出现错误自动切换模型,失败时不报错,
+ * 2026-11-01 用户定案:「聚合模型内出现错误自动切换模型,失败时不报错,
  * 直接换成员模型」—— 本文件就是这条定案的规格。
  *
  * ⚠️ 断言的是**行为差异**,不是实现细节:
  * - 直连:401(`retryable=false`)不换档(同一把钥匙坏了,重试无意义);
- * - 逻辑模型:401 **换档**(下一个成员可能是另一家、另一把钥匙);
+ * - 聚合模型:401 **换档**(下一个成员可能是另一家、另一把钥匙);
  * - 粘性供应商(sensenova)的 429:还有别家成员才换,只剩自家不换。
  */
 
@@ -46,8 +46,8 @@ function err(kind: string, detail = "x"): UpstreamError {
   return new UpstreamError(kind as never, detail, { statusCode: 502 });
 }
 
-describe("canFailoverMember(逻辑模型换成员)", () => {
-  it("任何错误都换(2026-12-14 用户定案:逻辑模型遇到错误应先换挡/重试)", () => {
+describe("canFailoverMember(聚合模型换成员)", () => {
+  it("任何错误都换(2026-12-14 用户定案:聚合模型遇到错误应先换挡/重试)", () => {
     // ⚠️ 回归点:旧实现对 bad_request / auth_challenge 判 false,于是 4xx
     // (含 402「积分不足」)直接落回 DSH,换挡链直接断掉。
     expect(canFailoverMember(err(UpstreamErrorKind.BadRequest), { provider: "trae", alternativeChannel: true })).toBe(true);
@@ -55,11 +55,11 @@ describe("canFailoverMember(逻辑模型换成员)", () => {
     expect(canFailoverMember(err(UpstreamErrorKind.QuotaExhausted), { provider: "trae", alternativeChannel: false })).toBe(true);
   });
 
-  it("auth(401)在逻辑模型里**要换**(下一成员可能是另一个渠道的另一把钥匙)", () => {
+  it("auth(401)在聚合模型里**要换**(下一成员可能是另一个渠道的另一把钥匙)", () => {
     expect(canFailoverMember(err(UpstreamErrorKind.Auth), { provider: "trae", alternativeChannel: false })).toBe(true);
   });
 
-  it("粘性供应商的 429 一律换(2026-12-14 用户定案:逻辑模型内部换挡,不透传 DSH)", () => {
+  it("粘性供应商的 429 一律换(2026-12-14 用户定案:聚合模型内部换挡,不透传 DSH)", () => {
     const rate = err(UpstreamErrorKind.RateLimit);
     expect(canFailoverMember(rate, { provider: "sensenova", alternativeChannel: true })).toBe(true);
     // ⚠️ 回归点:只剩自家成员时**也要换** —— 旧实现返回 false,导致
@@ -100,7 +100,7 @@ describe("failoverDecision", () => {
     expect(timeout.delayS).toBe(2);
   });
 
-  it("逻辑模型:401 换档,且**无换档间隔**(delayS=0;2026-12-17 定案移除换档间隔)", () => {
+  it("聚合模型:401 换档,且**无换档间隔**(delayS=0;2026-12-17 定案移除换档间隔)", () => {
     const first = failoverDecision({
       gerr: err(UpstreamErrorKind.Auth),
       provider: "trae",
@@ -110,7 +110,7 @@ describe("failoverDecision", () => {
       alternativeChannel: false,
     });
     expect(first.allowed).toBe(true);
-    // 2026-12-17 用户定案「移除逻辑模型换挡间隔,不同成员一般是不同上游,无意义」:
+    // 2026-12-17 用户定案「移除聚合模型换挡间隔,不同成员一般是不同上游,无意义」:
     // 换档立刻进行(不再有 0.2s×attempt 的线性递增间隔)。
     expect(first.delayS).toBe(0);
 
@@ -125,7 +125,7 @@ describe("failoverDecision", () => {
     expect(third.delayS).toBe(0);
   });
 
-  it("逻辑模型:400 也换(2026-12-14 用户定案「任何错误都先换挡」)", () => {
+  it("聚合模型:400 也换(2026-12-14 用户定案「任何错误都先换挡」)", () => {
     // ⚠️ 回归点:旧实现对 bad_request 判 false,于是 4xx(含 402「积分不足」)
     // 直接落回 DSH。链上试完仍失败时才把最后一次错误交出去。
     expect(
@@ -190,7 +190,7 @@ describe("11140 封号:换档判据", () => {
     ).toBe(false);
   });
 
-  it("逻辑模型:封号**不换成员**(哪怕还有别家渠道没试)", () => {
+  it("聚合模型:封号**不换成员**(哪怕还有别家渠道没试)", () => {
     expect(canFailoverMember(ban(), { provider: "workbuddy", alternativeChannel: true })).toBe(false);
     expect(
       failoverDecision({
@@ -204,7 +204,7 @@ describe("11140 封号:换档判据", () => {
     ).toBe(false);
   });
 
-  it("普通 auth(401)不受影响:逻辑模型照旧换成员", () => {
+  it("普通 auth(401)不受影响:聚合模型照旧换成员", () => {
     const plain = new UpstreamError(UpstreamErrorKind.Auth, "认证失败 — 上游:invalid token", {
       statusCode: 401,
     });
@@ -285,7 +285,7 @@ describe("引擎接线:零配置对照(带不带 engineDecision 逐字一致)", 
   ];
 
   for (const c of cases) {
-    it(`直连/逻辑模型 × ${c.label}`, () => {
+    it(`直连/聚合模型 × ${c.label}`, () => {
       const gerr = new UpstreamError(c.kind as never, c.detail, {
         statusCode: c.statusCode ?? 502,
         ...(c.rawText === undefined
@@ -434,10 +434,10 @@ describe("引擎接线:规则显式裁决", () => {
     expect(opts.cooldownUntilSource).toBe("upstream");
   });
 
-  it("逻辑模型:规则 retry:false 不否决换成员(2026-12-14「一律换挡」定案保持)", () => {
+  it("聚合模型:规则 retry:false 不否决换成员(2026-12-14「一律换挡」定案保持)", () => {
     // ⚠️ 有意的取舍(已记进任务卡 §6.3):6004 正是 2026-12-14 定案的动机案例
     // (连吃两次后错误被交回 DSH,而链上 amdtokenfactory 可用)。「不重试」的
-    // 意图在逻辑模型上由冷却裁决落实 —— 把出事的账号按重置时刻冷掉,换挡
+    // 意图在聚合模型上由冷却裁决落实 —— 把出事的账号按重置时刻冷掉,换挡
     // 换到的自然是别的成员。
     const gerr = gerrOf("rate_limit", "code=6004 将在 2026-12-15 02:40:55 UTC+8 重置", 429);
     const d = failoverDecision({
@@ -799,7 +799,7 @@ describe("直连 429:可重试 + 专用退避(§2.7)", () => {
     expect(timeout.delayS).toBeLessThanOrEqual(3); // 旧序列 attempt=2 → 3s
   });
 
-  it("逻辑模型路径不受影响(一律换成员 + 无间隔 delayS=0)", () => {
+  it("聚合模型路径不受影响(一律换成员 + 无间隔 delayS=0)", () => {
     const d = failoverDecision({
       gerr: rateLimitErr(),
       provider: "fortytwo",
@@ -807,7 +807,7 @@ describe("直连 429:可重试 + 专用退避(§2.7)", () => {
       policy: defaultCodesPolicy(),
       attempt: 1,
       alternativeChannel: true,
-      remainingBudgetS: 5, // 即使预算紧,逻辑模型也不吃 429 预算闸
+      remainingBudgetS: 5, // 即使预算紧,聚合模型也不吃 429 预算闸
     });
     expect(d.allowed).toBe(true);
     expect(d.delayS).toBe(0); // 2026-12-17:换档间隔已移除

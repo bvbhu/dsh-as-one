@@ -1,11 +1,11 @@
 /**
- * 逻辑模型策略投影的回归测试(2026-12-12)。
+ * 聚合模型策略投影的回归测试(2026-12-12)。
  *
  * ## 为什么有这个测试
  *
  * `registry-projection.ts` 的 `toLogicalModel` 曾写成
  * `row.strategy === "random" ? "random" : "due-first"` —— 除了 random,
- * 其余策略**全部被塌缩成 due-first**。后果:用户在面板把逻辑模型策略改成
+ * 其余策略**全部被塌缩成 due-first**。后果:用户在面板把聚合模型策略改成
  * 「平均使用(balanced)」,库里也确实落了 `balanced`,但装配层经快照拿到的
  * 却是 `due-first`,于是 `engine-planner` 的 TTFT 加权从未执行,用户看到
  * 「策略换了没效果」。
@@ -32,7 +32,7 @@ afterEach(() => {
   db.close();
 });
 
-/** 造一个带策略的逻辑模型行(成员列表用一条合法成员即可,本测试不关心成员)。 */
+/** 造一个带策略的聚合模型行(成员列表用一条合法成员即可,本测试不关心成员)。 */
 function insertLogical(name: string, strategy: string): void {
   db.logicalModel.insert({
     name,
@@ -41,7 +41,7 @@ function insertLogical(name: string, strategy: string): void {
   });
 }
 
-describe("snapshotFromDb 逻辑模型策略投影", () => {
+describe("snapshotFromDb 聚合模型策略投影", () => {
   it("清单内每个策略都原样保留(不再塌缩成 due-first)", () => {
     for (const strategy of SCHEDULER_STRATEGIES) {
       insertLogical(`lm-${strategy}`, strategy);
@@ -49,7 +49,7 @@ describe("snapshotFromDb 逻辑模型策略投影", () => {
     const { snapshot } = snapshotFromDb(db);
     for (const strategy of SCHEDULER_STRATEGIES) {
       const def = snapshot.logicalModels.get(`lm-${strategy}`);
-      expect(def, `逻辑模型 lm-${strategy} 没进快照`).toBeDefined();
+      expect(def, `聚合模型 lm-${strategy} 没进快照`).toBeDefined();
       expect(def!.strategy, `策略 ${strategy} 在投影里被改写了`).toBe(strategy);
     }
   });

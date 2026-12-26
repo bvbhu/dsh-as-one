@@ -460,7 +460,7 @@ export function classify_openai_error(
   }
   // ⚠️ **额度耗尽必须排在 4xx 之前**(2026-12-14):402「积分不足」与 400
   // 「参数写错了」处置相反 —— 前者换一家/换一把 key 就可能好,后者换到谁都一样。
-  // 当成 bad_request 会让逻辑模型的换挡链在这家直接断掉(实测 WorkRally
+  // 当成 bad_request 会让聚合模型的换挡链在这家直接断掉(实测 WorkRally
   // `{"type":"insufficient_quota","code":"402"}` 落到 DSH)。
   if (isQuotaExhaustedResponse(httpStatus, body)) {
     return make("quota_exhausted", "上游额度耗尽", true, httpStatus);
@@ -497,7 +497,7 @@ function extractCode(body: unknown): number | undefined {
  * 通用 OpenAI 分类把 **402** 落进 `httpStatus >= 400` → `bad_request`
  * (不可重试、**不换档**)。但 402「积分不足」的语义与 400「参数写错了」
  * 完全不同:参数写错了换到谁都一样,而积分不足**换一家/换一把 key 就可能好**。
- * 把它当 bad_request 的后果就是:逻辑模型的换挡链在这家直接断掉,错误原样
+ * 把它当 bad_request 的后果就是:聚合模型的换挡链在这家直接断掉,错误原样
  * 抛回 DSH(实测 `{"error":{"message":"WorkRally 积分不足",
  * "type":"insufficient_quota","code":"402"}}`)。
  *

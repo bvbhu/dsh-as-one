@@ -34,7 +34,7 @@
  * 和「服务端猜的名字」打架。
  *
  * 另有两处**不在这里**的名字,别混淆:
- * - **逻辑模型的显示名** —— 它是 `logical_model.display_name`(用户自填),
+ * - **聚合模型的显示名** —— 它是 `logical_model.display_name`(用户自填),
  *   见 `packages/panel/src/overview.ts` 的 `routeOf`;
  * - `OpenRouter` —— 用户点名过的已知渠道名,但它不在本机渠道页里(走的是
  *   `openrouter/free` 中转),所以只登记「id → 人话」这一行,不附带任何选择逻辑。

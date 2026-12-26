@@ -30,7 +30,7 @@ dsh plugin --profile <name> add github:bvbhu/dsh-test-plugins#dsh-as-one
 
 ## 能力
 
-- 通过 `ctx.llm.registerAdapter` 把网关的逻辑模型嵌进 DSH 原生模型选择器。
+- 通过 `ctx.llm.registerAdapter` 把网关的聚合模型嵌进 DSH 原生模型选择器。
 - 对外网关面 `/v1/*` 由网关行**自起 `node:http`** 监听 `gateway.host`:`gateway.port`（默认 `127.0.0.1:4000`），不挂宿主 `webServer`；端口/主机启动时快照一次，改动后重载插件生效。`gateway.mode` 三值控制使用方式（默认 `all`）：`off` = 不监听，`external` = 监听但 DSH 自己的请求走进程内直连，`all` = 监听且 DSH 请求经本地端口；旧键 `gateway.dsh_via_port="0"` 迁移为 `external`。
 - 请求日志按 `request_log.retention_days`（默认 5）与 `request_log.max_total_mb`（默认 16）滚动清理，参数在「设置 → 其他 → 请求日志」卡内立即生效；当天活动文件与不匹配 `requests-YYYYMMDD.jsonl` 的文件永不删。
 - **网关鉴权 key = 环境变量 `ONE_API_KEY`**（`core/gateway/auth.ts`，可用 `Authorization: Bearer` / `X-API-Key` / `?key=` 三种方式传）。**未设置时放行**并只打一次告警；设置后缺 key / 错 key → 401 `{"detail":"缺少或错误的网关 key"}`。该变量由 DSH 进程启动时注入，不落 `as-one.db`、不写 setting 表；改它需重启 DSH（这是唯一需要重启的配置变更）。
@@ -67,7 +67,7 @@ dsh plugin --profile <name> add github:bvbhu/dsh-test-plugins#dsh-as-one
 | `route.vision` | 图像桥解析（必须真的能看图） | 空 = 不做图像桥 |
 | `route.session_title` | `purpose: "session-title"` | 空 = 不重路由 |
 
-- 值 = as-one 里的**抽象模型名**（逻辑模型名），例如 `free`。
+- 值 = as-one 里的**抽象模型名**（聚合模型名），例如 `free`。
 - 重路由的请求会**隔离会话号**（`<sid>:<purpose>`）、**不带工具**、图片只留
   可寻址占位（不读像素、不发 base64），因此不会占用用户会话的亲和 pin。
 - 配了但库里没有该模型：该次请求**回落原模型并告警**，不产生「半个重路由」。
@@ -114,7 +114,7 @@ DSH 的子代理（subagent）是「由主会话派生出去执行任务的另�
   `subagent.default_model`（默认模型）、`subagent.model_map`（按父会话模型映射）、
   `subagent.fallback_model`（并发超限替代模型）三个设置项决定；都留空就完全跟随父会话。
 - **并发限制**：子代理并发数不设独立配额，直接取**模型自身的并发容量**（启用凭据数 × 每凭据并发，
-  逻辑模型取成员之和）。创建期按模型容量预留名额，容量用尽时该次子代理创建被拒绝（不是排队等待）；
+  聚合模型取成员之和）。创建期按模型容量预留名额，容量用尽时该次子代理创建被拒绝（不是排队等待）；
   已创建会话的后续请求若在上游首帧返回前被判 `CAPACITY`，才走替代模型。
   **创建期拒绝 ≠ 请求期兜底**，这是两条路。
   替代模型**只用于本次请求**，不迁移会话模型；下一次请求仍按原模型尝试。
@@ -125,7 +125,7 @@ DSH 的子代理（subagent）是「由主会话派生出去执行任务的另�
 
 ### 模型路由
 
-`subagent.model_map` 是一个 JSON 数组，每条形如 `{"from": "<父会话模型标识>", "to": "<目标逻辑模型名>"}`，
+`subagent.model_map` 是一个 JSON 数组，每条形如 `{"from": "<父会话模型标识>", "to": "<目标聚合模型名>"}`，
 含义是「父会话落在 from 上时，子代理改用 to」。匹配发生在**子代理创建期**，先于默认模型。
 
 **父会话的模型键怎么来。** 从父会话当前选择里取，产出两种键、按顺序比：
@@ -142,16 +142,16 @@ DSH 的子代理（subagent）是「由主会话派生出去执行任务的另�
 
 | `from` 写法 | 命中条件 |
 |---|---|
-| `auto`（逻辑模型名，不含 `/`） | 父会话 `model` 字段恰好是 `auto` |
+| `auto`（聚合模型名，不含 `/`） | 父会话 `model` 字段恰好是 `auto` |
 | `deepseek/deepseek-chat` | 父会话 `provider/model` 拼起来恰好是这串 |
 
 **面板上每行怎么写。** 一行映射是三个下拉：
 `父会话 Provider`、`父会话模型`、`子代理模型`，中间一个 `→`。
 
-- `父会话 Provider` 首项是 **`（任意 · 逻辑模型）`**，其后是当前部署里出现过的 provider（去重）。
-- `父会话模型` 随 Provider 联动：Provider 选「任意」时列出的是**逻辑模型名**；选了具体 provider 时
+- `父会话 Provider` 首项是 **`（任意 · 聚合模型）`**，其后是当前部署里出现过的 provider（去重）。
+- `父会话模型` 随 Provider 联动：Provider 选「任意」时列出的是**聚合模型名**；选了具体 provider 时
   列出的是**该 provider 下的真实模型**。
-- 写入映射表时：Provider 选「任意」→ `from` 是逻辑模型名；选了具体 provider → `from` 是
+- 写入映射表时：Provider 选「任意」→ `from` 是聚合模型名；选了具体 provider → `from` 是
   `"provider/model"` 拼好的完整串。
 - 旧配置里的 `from` 若不在当前候选中，仍会并入下拉末尾原样显示，不会因为选不到而被抹掉。
 
@@ -162,23 +162,23 @@ DSH 的子代理（subagent）是「由主会话派生出去执行任务的另�
    即便手改 JSON 写成 `"openai/"`、`"/model"` 这种半截值，后端也会丢弃并 warn ——
    这种值永远匹配不上父会话键，留着等于配置静默失效。
 
-**Provider 选「任意 · 逻辑模型」时，模型下拉里给的就是逻辑模型名列表，不要再去手填真实模型名。**
+**Provider 选「任意 · 聚合模型」时，模型下拉里给的就是聚合模型名列表，不要再去手填真实模型名。**
 填真实模型名（如 `deepseek-chat`）**永远不会命中**——裸键取的是父会话当前的 `model` 字段，
-父会话挂逻辑模型时那个字段就是逻辑名。界面不会拦、也不会提示，配错了只是静默不生效。
+父会话挂聚合模型时那个字段就是逻辑名。界面不会拦、也不会提示，配错了只是静默不生效。
 
 右列 `to` 的规则：
 
-- **只能是 as-one 逻辑模型名**；写 `provider/model` 会被直接丢弃并 warn（那会绕过调度与冷却）。
+- **只能是 as-one 聚合模型名**；写 `provider/model` 会被直接丢弃并 warn（那会绕过调度与冷却）。
 - `to` 留空 = 「跟随父会话」，且**命中即停**：不会再落到 `subagent.default_model`。
-- 目标逻辑模型解析不到可用成员：当未命中处理，回落下一优先级并 warn 一次，不打断子代理创建。
+- 目标聚合模型解析不到可用成员：当未命中处理，回落下一优先级并 warn 一次，不打断子代理创建。
 
 优先级从高到低一句话：显式 `arguments.model` > 映射表 > `subagent.default_model` > 跟随父会话。
 
 **`to` 与另外两个设置项的口径差异（有意为之，不是缺陷）。** `subagent.default_model` 与
 `subagent.fallback_model` 都允许直接写 `provider/model`：带 `/` 时拆成 provider + 模型直连真实模型
-（`fallback_model` 自己只 trim 不解析，真正解析在调用侧）。而 `model_map` 的 `to` 只接受逻辑模型名。
+（`fallback_model` 自己只 trim 不解析，真正解析在调用侧）。而 `model_map` 的 `to` 只接受聚合模型名。
 原因是两者的**语义不同**：`to` 是一条**映射**，要跟着父会话一起进 as-one 的调度（配额、冷却、
-健康检查都挂在逻辑模型上），点名真实模型会绕过调度；`default_model` / `fallback_model` 是**兜底**，
+健康检查都挂在聚合模型上），点名真实模型会绕过调度；`default_model` / `fallback_model` 是**兜底**，
 允许用户直接点一个确定的具体模型。
 
 代码位置：父会话模型键 `src/components/subagent-limit.ts:79-97`（`parentModelKeysOf`）、

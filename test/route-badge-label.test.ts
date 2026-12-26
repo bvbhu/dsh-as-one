@@ -2,7 +2,7 @@
  * 徽标文案单测 —— 输入框徽标那几个字,就是这里算出来的。
  *
  * 覆盖的规则只有一条要紧的:**显示人话名,不显示裸 id**。
- * - 逻辑模型:用来自服务端的 `logical_display_name`(`logical_model.display_name`);
+ * - 聚合模型:用来自服务端的 `logical_display_name`(`logical_model.display_name`);
  *   字段缺失(老宿主)时退回 `logical_model`,绝不编名;
  * - 供应商:用 `provider_display_name`(服务端唯一映射给的名字);字段缺失时退回
  *   `provider` id —— **未知渠道就是显示 id**,这跟服务端一样,是「宁可不编」。
@@ -37,7 +37,7 @@ describe("徽标文案(`labelOf`)", () => {
     expect(labelOf(route())).toBe("Auto → Qwen3.8-Flash");
   });
 
-  it("逻辑模型名就是 id 本身(库里没填 display_name)时,显示名也还是它自己", () => {
+  it("聚合模型名就是 id 本身(库里没填 display_name)时,显示名也还是它自己", () => {
     // 服务端在 `routeOf` 里已经把空 display_name 回退成逻辑名了,这里看到的就是回退后。
     expect(labelOf(route({ logical_display_name: "auto" }))).toBe("auto → Qwen3.8-Flash");
   });

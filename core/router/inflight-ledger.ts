@@ -311,7 +311,7 @@ export class InflightLedger {
    * @param realModelId 真实模型 id(`"provider/model"`,**仅用于展示聚合 / 抢占标记**)
    * @param endpointId 端点身份(`"provider/model@username"`)= **容量键**(按凭据计);
    *   缺省时退回 `realModelId`(旧调用点兼容,见 {@link capacityKeyOf})
-   * @param logicalModel 客户端要的那个名字(可能是逻辑模型,也可能是直连真实模型)
+   * @param logicalModel 客户端要的那个名字(可能是聚合模型,也可能是直连真实模型)
    * @param sessionId 只用于内部分组,**绝不出现在对外响应里**
    */
   acquire(
@@ -371,7 +371,7 @@ export class InflightLedger {
    * 非直连(逻辑)租约,把容量让给直连请求。
    *
    * 语义(用户 2026 定案):
-   * - 直连(真实模型直连)请求的优先级**高于**任何逻辑模型成员;
+   * - 直连(真实模型直连)请求的优先级**高于**任何聚合模型成员;
    * - 槽未满 → 普通 acquire(`direct: true`);
    * - 槽已满 → 找该桶里 `direct !== true` 且**最晚入队**的那条踢掉
    *   (最不影响其余逻辑请求的 FCFS 次序;最先到达者保留);

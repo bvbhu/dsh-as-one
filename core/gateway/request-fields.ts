@@ -110,7 +110,7 @@ const KNOWN_FIELDS: ReadonlySet<string> = new Set<string>([
 ]);
 
 const FIELD_NOTES: Readonly<Record<string, string>> = {
-  model: "对外模型名(逻辑模型或 provider/model)",
+  model: "对外模型名(聚合模型或 provider/model)",
   messages: "对话历史",
   stream: "流式开关",
   temperature: "采样温度",

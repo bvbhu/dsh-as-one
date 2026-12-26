@@ -187,12 +187,12 @@ async function main() {
     }
 
     const logicalModels = Array.isArray(providersDoc?.logicalModels) ? providersDoc.logicalModels : [];
-    // ⚠️ 逻辑模型**只在库表为空时**才从 JSON 播种。
+    // ⚠️ 聚合模型**只在库表为空时**才从 JSON 播种。
     //
-    // 这是 bug1 的直接教训:用户在面板删了一个逻辑模型(删的是库行),
+    // 这是 bug1 的直接教训:用户在面板删了一个聚合模型(删的是库行),
     // 而 JSON 里那一份还在。如果迁移脚本逐条 upsert,删掉的模型会在下次
     // 迁移时复活 —— 「删除永不生效」。库里有行 = 用户已在库里做过决定,
-    // 一切以库为准(--force 也不改这条:JSON 不是逻辑模型的有效来源)。
+    // 一切以库为准(--force 也不改这条:JSON 不是聚合模型的有效来源)。
     const existingLogical = db.logicalModel.list().length;
     if (existingLogical > 0 && logicalModels.length > 0) {
       console.log(`[migrate] logical_model 库里已有 ${existingLogical} 行 —— 不从 JSON 播种(删除必须永久生效)`);

@@ -131,7 +131,7 @@ export interface RecentRequest {
 }
 
 export interface InflightLogicalGroup {
-  /** 空字符串 "" 表示直连(无逻辑模型)。 */
+  /** 空字符串 "" 表示直连(无聚合模型)。 */
   logical_model: string;
   in_flight: number;
   real_models: string[];
@@ -142,7 +142,7 @@ export interface InflightLogicalGroup {
  * 某个 DSH 会话**当前请求**的真实模型 —— 输入框内徽标(`conversation.input.left`)
  * 用的数据形状。
  *
- * 为什么需要:用户选的是**逻辑模型**(`auto` / `free` / 自建档链),真正应答的却是
+ * 为什么需要:用户选的是**聚合模型**(`auto` / `free` / 自建档链),真正应答的却是
  * 链里某个真实模型;选路发生在请求时刻、网关内部(due-first / random / 亲和 /
  * 抢占 / 失败换成员),DSH 侧完全看不到 —— 「这条消息到底发给了谁」在界面上是黑洞。
  *
@@ -154,10 +154,10 @@ export interface InflightLogicalGroup {
  * - 都查不到 → 调用方返回 `null`,界面**什么都不画**。宁可空着,不编一个「上次是 X」。
  */
 export interface SessionCurrentRoute {
-  /** 客户端要的名字(逻辑模型名;直连时是 `provider/model`)。 */
+  /** 客户端要的名字(聚合模型名;直连时是 `provider/model`)。 */
   logical_model: string | null;
   /**
-   * 逻辑模型的人话展示名(如 `Auto`);库里没有(`display_name` 为空/未填)时
+   * 聚合模型的人话展示名(如 `Auto`);库里没有(`display_name` 为空/未填)时
    * **已由服务端回退成 `logical_model` 本身**,所以正常情况非 null。
    *
    * 只有 `is_logical` 为 true 时才有意义 —— 直连时 `logical_model` 就是
@@ -178,7 +178,7 @@ export interface SessionCurrentRoute {
    * 只有 `provider` 为 ""(无供应商信息)时才是 null —— 那时界面不该画标签。
    */
   provider_display_name: string | null;
-  /** 确为逻辑模型(≠ 真实 model_id)时才 true —— 只有那时界面上才需要画「→」。 */
+  /** 确为聚合模型(≠ 真实 model_id)时才 true —— 只有那时界面上才需要画「→」。 */
   is_logical: boolean;
   /** true = 有请求**正在跑**,这个模型就是它此刻在用的;false = 亲和钉住的下一跳。 */
   in_flight: boolean;
@@ -336,9 +336,9 @@ export interface UsageHistory {
   providers: UsageProvider[];
 }
 
-// ─────────────────────────── 逻辑模型 ───────────────────────────
+// ─────────────────────────── 聚合模型 ───────────────────────────
 
-/** 逻辑模型的一员(真实模型)名下的一枚凭据端点(逻辑模型列表的 `accounts[]`)。 */
+/** 聚合模型的一员(真实模型)名下的一枚凭据端点(聚合模型列表的 `accounts[]`)。 */
 export interface LogicalDeploymentAccount {
   /** `"<provider>/<username>"`(凭据身份,D24)。 */
   account_id: string;
@@ -352,7 +352,7 @@ export interface LogicalDeploymentAccount {
 }
 
 /**
- * 逻辑模型的一个**档位成员**(`deployments[i]` 的下标就是 priority,D13)。
+ * 聚合模型的一个**档位成员**(`deployments[i]` 的下标就是 priority,D13)。
  *
  * ⚠️ 粒度是**成员(真实模型)**,不是 (成员 × 账号) —— 账号明细在
  * {@link accounts} 里。以前按账号展开,3 账号的 sensenova 会让同一个档位
@@ -424,20 +424,20 @@ export interface LogicalModelGroup {
   entry_alias: string | null;
   hidden: boolean;
   /**
-   * 这条逻辑模型**能安全接受**的思考强度档位(用户 m09937:「设计逻辑模型的
+   * 这条聚合模型**能安全接受**的思考强度档位(用户 m09937:「设计聚合模型的
    * reasoning_efforts 返回值」)。
    *
    * 口径 = **各档成员能力表的交集**(只把「已知」的算进来):
-   * - 任一档是 `[]`(明说不支持)⇒ 整条逻辑模型 `[]`(这一档会把请求挡掉);
+   * - 任一档是 `[]`(明说不支持)⇒ 整条聚合模型 `[]`(这一档会把请求挡掉);
    * - 所有档都是 `null`(上游都没给)⇒ `null`(不拦);
-   * - 其余 ⇒ 取非空名单的交集 —— 交集之外的档位发给逻辑模型,可能落到不支持
+   * - 其余 ⇒ 取非空名单的交集 —— 交集之外的档位发给聚合模型,可能落到不支持
    *   它的那一档上。
    *
    * ⚠️ 这是**展示用**的安全边界,不是硬保证:网关仍按**当轮真实模型**逐档匹配
    * (`effectiveReasoningEffort`),所以链里换一档仍可能发出不同的档位。
    */
   reasoning_efforts: string[] | null;
-  /** `strategy_groups`(每个逻辑模型一条,恒单元素数组)。 */
+  /** `strategy_groups`(每个聚合模型一条,恒单元素数组)。 */
   strategy_groups: LogicalStrategyGroup[];
 }
 
@@ -688,7 +688,7 @@ export interface ChannelModelSpec {
  *
  * ⚠️ 与 {@link ChannelModelSpec} 的区别是 `exposed`:实时保存一次只动**一行**,
  * 所以「取消勾选」必须能单独表达(= 删掉这一行),不能像整批那样靠「不在清单里」
- * 间接表达。`exposed === false` → 删行(并从逻辑模型档链里摘掉)。
+ * 间接表达。`exposed === false` → 删行(并从聚合模型档链里摘掉)。
  */
 export interface ChannelModelPatch extends ChannelModelSpec {
   /** false = 取消登记(删行);省略/true = 登记。 */
@@ -1658,7 +1658,7 @@ export interface RendererApi {
    * 某 DSH 会话**当前请求**实际使用的真实模型(输入框内徽标用)。
    *
    * @param sessionId DSH 会话 id(网关按请求体 `session_id` 记账,同字段)。
-   * @param model 该会话当前选中的模型名(逻辑模型名;直连时是真实模型名)。
+   * @param model 该会话当前选中的模型名(聚合模型名;直连时是真实模型名)。
    *   空闲态要靠它去 `scheduler.chain()` 里把亲和 pin 的 `endpointId` 翻回
    *   「哪台真实模型」—— 没有它就只能报 `null`(界面不画)。
    * @returns 在途请求的真实模型 / 亲和钉住的下一跳;查不到返回 `null` —— 界面据此
@@ -1682,7 +1682,7 @@ export interface RendererApi {
     group: UsageGroup,
     source?: UsageSource,
   ): Promise<UsageHistory>;
-  // 逻辑模型
+  // 聚合模型
   getLogicalModels(): Promise<LogicalModelGroup[]>;
   writeLogicalModel(input: LogicalModelsWriteInput): Promise<ApiResult>;
   removeLogicalModel(name: string): Promise<ApiResult>;
@@ -1766,7 +1766,7 @@ export interface RendererApi {
   /**
    * 调度排序诊断（只读）。
    *
-   * 返回某个逻辑模型的**真实**成员排序（含到期时间与排序原因）与账号行序。
+   * 返回某个聚合模型的**真实**成员排序（含到期时间与排序原因）与账号行序。
    * 排查「路由不对」用：日志只能看到「最后选了谁」，看不到「为什么它排第一」。
    *
    * ⚠️ 声明成 `Promise` 是为了同时满足两处约束：`dispatchPanel` 要求
@@ -1824,7 +1824,7 @@ export interface RendererApi {
    *   - 清单里的行 → upsert `real_model`,并把 `name` / `vision` /
    *     `context_window` / `max_output` 一起写进去(这四个是**声明**,必须能存);
    *   - 不在清单里的行 → **从 `real_model` 删掉**(不是「隐藏」,是删行);
-   *   - 仍被逻辑模型档链引用的行 → 整批拒绝并在 message 里点名。
+   *   - 仍被聚合模型档链引用的行 → 整批拒绝并在 message 里点名。
    *
    * ⚠️ `id` 是**完整 id**(`trae/xxx`),不是表格里显示的裸名 —— 裸名带斜杠时
    * (`openrouter/free`)无法分辨它属于哪个供应商。
@@ -1835,7 +1835,7 @@ export interface RendererApi {
    *
    * ⚠️ 不是 `setChannelModels` 的便捷包装:后者是**整批替换**(清单外 = 删行),
    * 一次只带一行会把其余模型全删掉。这里按 (provider, model) 单行 upsert;
-   * `patch.exposed === false` 才删这一行(并连锁摘除逻辑模型档链)。
+   * `patch.exposed === false` 才删这一行(并连锁摘除聚合模型档链)。
    */
   setChannelModel(provider: string, patch: ChannelModelPatch): Promise<ApiResult>;
   // 客户端路径

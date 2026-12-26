@@ -990,13 +990,13 @@ describe("ignoreCooldown(直连真实模型语义)", () => {
     const again = router.plan({ chain: ch, sessionId: "s2", ignoreCooldown: true });
     expect(again.item?.endpoint.endpointId).toBe(epId);
 
-    // 对照组:同一个冷却端点,默认(逻辑模型语义)就是 all_cooldown
+    // 对照组:同一个冷却端点,默认(聚合模型语义)就是 all_cooldown
     const blocked = router.plan({ chain: ch, sessionId: "s3" });
     expect(blocked.item).toBeNull();
     expect(blocked.reason).toBe("all_cooldown");
   });
 
-  it("逻辑模型档链照旧:冷却端点被跳过(默认 ignoreCooldown=false)", () => {
+  it("聚合模型档链照旧:冷却端点被跳过(默认 ignoreCooldown=false)", () => {
     const { router } = makeRouter();
     const ch = chain([{ model: "m0" }]);
     const plan = router.plan({ chain: ch, sessionId: "s" });
@@ -1017,7 +1017,7 @@ describe("ignoreCooldown(直连真实模型语义)", () => {
   // 写冷却,plan({ignoreCooldown:false}) 必须跳过该端点 —— 锁实时健康注入。
   // 旧实现用请求开始时拍的快照 initiallyCooledIdsOf 补冷却过滤,但快照来自
   // 调度器链构造时的旧健康状态,运行期新写入的冷却不在快照里;plan 又因
-  // ignoreCooldown:true 跳过实时 inCooldown 检查 → 逻辑模型再次选中冷却端点。
+  // ignoreCooldown:true 跳过实时 inCooldown 检查 → 聚合模型再次选中冷却端点。
   it("构造 chain 后直接写 health 冷却,plan({ignoreCooldown:false}) 跳过该端点(实时健康注入)", () => {
     const { router, clock } = makeRouter();
     const ch = chain([{ model: "mA" }, { model: "mB" }]);

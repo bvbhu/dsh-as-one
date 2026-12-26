@@ -9,7 +9,7 @@
  * 历史:本文件曾与 electron `assembly.ts` 做镜像 parity(装配顺序与注入对齐)。
  * ⚠️ **electron 版已彻底废弃**,本文件是装配逻辑的**唯一实现**,不存在需对齐
  * 的第二份接线,原先的 parity 同步纪律作废。装配顺序仍要保持内部自洽
- * (会话粘性、重试策略、连接超时、思考强度能力表、逻辑模型输出上限、
+ * (会话粘性、重试策略、连接超时、思考强度能力表、聚合模型输出上限、
  * sensenova 账号池、请求日志/统计),改动只需关注本包。
  */
 
@@ -582,7 +582,7 @@ export function maxHonoredRetryAfterSeconds(db: AsOneDatabase): number {
   return n * HOUR_S;
 }
 
-/** 逻辑模型 members 的 JSON 数组 → 成员对(兼容 {provider,model} 对象与 "p/m" 串)。 */
+/** 聚合模型 members 的 JSON 数组 → 成员对(兼容 {provider,model} 对象与 "p/m" 串)。 */
 function parseMembers(raw: string | null | undefined): Array<{ provider: string; model: string }> {
   if (!raw) return [];
   try {
@@ -878,8 +878,8 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
    * 为什么不删库:卸载即删会连带 DSH 正常退出(也走 disposer)把六个渠道目录
    * 清空,重启后用户得手动逐个刷新;屏蔽可逆、无副作用,库行原样保留。
    *
-   * 逻辑模型成员不摘:`#rowsFor` 缺 real_model 即返回空,端点自然消失;
-   * 逻辑模型行本身仍是用户自己建的清单项,留着才能在渠道重开后立刻恢复。
+   * 聚合模型成员不摘:`#rowsFor` 缺 real_model 即返回空,端点自然消失;
+   * 聚合模型行本身仍是用户自己建的清单项,留着才能在渠道重开后立刻恢复。
    */
   const maskedSnapshot = (): RegistrySnapshot => {
     const { snapshot } = snapshotFromDb(db);
@@ -1068,7 +1068,7 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
     } catch {
       /* ledger 异常不阻断请求路径;按未匹配降级 */
     }
-    // 逻辑模型名一律查库定名:客户端发来的 model 可能是真实模型直连名
+    // 聚合模型名一律查库定名:客户端发来的 model 可能是真实模型直连名
     // (`provider/model`),那种名字不在 logical_model 表里 → 必须落 NULL。
     const logicalName = repo.logicalModelRow(info.model) !== null ? info.model : null;
     const row: RequestLogRow = {
@@ -1347,7 +1347,7 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
      */
     pluginChannelOf,
     routes: () => rerouteSettingsFrom((key) => settingOf(db, key)),
-    // 逻辑模型级输出上限(成员链最小值)—— `max_tokens` 钳制要用。
+    // 聚合模型级输出上限(成员链最小值)—— `max_tokens` 钳制要用。
     // 唯一真源 = db(不读 registry:面板删掉的模型不该还参与钳制)。
     logicalOutputCap: (logicalName: string): number | null => {
       const row = db.logicalModel.get(logicalName);

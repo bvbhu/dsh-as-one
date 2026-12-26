@@ -392,11 +392,11 @@ export function modelInfoOf(
     id: entry.id,
     // 选择器上显示的就是这个字段(宿主 buildModelCatalog 取 model.name)。
     // 优先用清单算好的 `display_name` —— 它是**整张表**去重后的名字;裸 `name`
-    // 单独看没问题,摆在一起会和逻辑模型撞车(用户 m44638)。
+    // 单独看没问题,摆在一起会和聚合模型撞车(用户 m44638)。
     name: entry.display_name ?? entry.name ?? entry.id,
     description:
       entry.litenexus_kind === "logical"
-        ? `逻辑模型 · 由 ${entry.owned_by} 调度`
+        ? `聚合模型 · 由 ${entry.owned_by} 调度`
         : `真实模型 · ${entry.owned_by}`,
     // 输入模态的声明口径(用户 2026-11-29 定案):
     //
@@ -731,7 +731,7 @@ export interface RequestImageOffloadFailure {
  *   触发一次摘要压缩兜底;需要逐像素细节时可对原图局部裁剪后再读,非本仓库范围)。
  * - 多图超预算 → 从**最旧**开始省略直到剩余 ≤ budget,返回张数 N(≤ count-1);
  *   即使减到只剩最新 1 张仍超预算也停手,返回 count-1(永不全删)。
- * 该判据与 channel/provider 无关,对 as-one 所有模型/逻辑模型/直连成员统一生效。
+ * 该判据与 channel/provider 无关,对 as-one 所有模型/聚合模型/直连成员统一生效。
  *
  * @param budgetBytes 预算上限;非正/非有限预算视为不限制(不报错)
  */
@@ -1181,7 +1181,7 @@ function blockEndOf(block: OpenBlock): DshStreamChunk {
 const COMPACT_BUDGET_RATIO = 0.5;
 const COMPACT_BUDGET_MIN = 16_000;
 const COMPACT_BUDGET_MAX = 160_000;
-/** 窗口未知(逻辑模型的 `max_input_tokens` 常常是空)时的保守预算。 */
+/** 窗口未知(聚合模型的 `max_input_tokens` 常常是空)时的保守预算。 */
 const COMPACT_BUDGET_FALLBACK = 48_000;
 /** 同时跑几块 —— 每块一次独立上游调用,并发受调度器的端点容量约束。 */
 const COMPACT_CONCURRENCY = 3;
@@ -1359,8 +1359,8 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
    * 模型 → 渠道名（供图片压缩的「只压 CodeArts」判定）。
    *
    * ModelEntry 对真实模型的 `owned_by` 就是 provider 名（见 panel/modelcatalog.ts
-   * 的 `owned_by: provider`）；逻辑模型的 `owned_by` 是 "as-one"，不含渠道信息，
-   * 此时回落 adapter 自己的 provider（as-one）—— 逻辑模型的实际落点是运行时
+   * 的 `owned_by: provider`）；聚合模型的 `owned_by` 是 "as-one"，不含渠道信息，
+   * 此时回落 adapter 自己的 provider（as-one）—— 聚合模型的实际落点是运行时
    * 选路的结果，压缩按渠道判定无法确定，故不做特殊处理。
    */
   private channelOf(model: string): string {
@@ -1543,7 +1543,7 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
    *    一块成功,就还能交出一份能用的检查点;
    * 5. **会话模型兜底**(`fallbackModel`,2026-11-14 用户定案):压缩车道重试
    *    无门时,块最后落到会话正在用的模型上再试一次 —— 换档前后的真实模型
-   *    都在会话逻辑模型的池子里,回落逻辑模型即全覆盖;窗口由会话模型自己的
+   *    都在会话聚合模型的池子里,回落聚合模型即全覆盖;窗口由会话模型自己的
    *    真实成员把关(块体量照传 `minInputTokens`,装不下的成员路由不选)。
    */
   private async *compactStream(
@@ -1799,7 +1799,7 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
   /**
    * 目标模型的窗口,两个口径一起给:
    *
-   * - `min` —— 逻辑模型**成员里最小**的那个窗口(保证任何一次选路都装得下);
+   * - `min` —— 聚合模型**成员里最小**的那个窗口(保证任何一次选路都装得下);
    * - `max` —— **成员里最大**的那个(压缩分块用它切块,再由请求上的
    *   `minInputTokens` 让选路避开装不下的成员)。
    *
@@ -1947,7 +1947,7 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
       if (rerouted) {
         // 会话模型兜底(2026-11-14 用户定案):route.compact 车道的块失败时,
         // 最后落到**会话正在用的模型**上再试一次。换档(网关内部换真实端点)
-        // 前后的模型同属会话逻辑模型的池子,回落逻辑模型 = 两台都能接 ——
+        // 前后的模型同属会话聚合模型的池子,回落聚合模型 = 两台都能接 ——
         // 不需要单独记「切换前用的是哪台」。没重路由时会话模型就是主车道,
         // 没有第二个车道可兜,不传。
         yield* this.compactStream(

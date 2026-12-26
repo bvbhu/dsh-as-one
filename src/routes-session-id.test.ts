@@ -140,7 +140,7 @@ describe("4000 端口入口会话号：x-as-one-session-id 优先", () => {
 
     expect(captured.reqs[0]?.extra?.session_id).toBe(sessionIdOf(CHAT_BODY, "logic-model"));
     expect(captured.dones[0]?.session_id).toBe(sessionIdOf(CHAT_BODY, "logic-model"));
-    // 回落值就是 `model:lnx-…` 派生形态（按逻辑模型隔离）。
+    // 回落值就是 `model:lnx-…` 派生形态（按聚合模型隔离）。
     expect(captured.reqs[0]?.extra?.session_id).toMatch(/^logic-model:lnx-/);
   });
 

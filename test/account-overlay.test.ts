@@ -20,7 +20,7 @@ function makeTmpDir(): string {
   return mkdtempSync(join(tmpdir(), "as-one-overlay-"));
 }
 
-/** 播种一个 provider + 账号 + 一条最小可用的逻辑模型(不发网络请求)。 */
+/** 播种一个 provider + 账号 + 一条最小可用的聚合模型(不发网络请求)。 */
 function seedAccount(dbPath: string, username: string): void {
   const db = openDatabase(dbPath);
   if (!db.provider.get("stub")) {

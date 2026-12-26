@@ -29,7 +29,7 @@ function row(provider: string, model: string, username: string): RawEndpointRow 
   };
 }
 
-/** 建一个逻辑模型,成员 = 传入的 [provider, model] 列表。 */
+/** 建一个聚合模型,成员 = 传入的 [provider, model] 列表。 */
 function seed(models: Array<[string, string]>, username: string): InMemoryRepo {
   const repo = new InMemoryRepo();
   repo.setLogicalModel("sn", { strategy: "due-first" });

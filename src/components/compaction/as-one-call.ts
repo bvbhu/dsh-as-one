@@ -10,7 +10,7 @@
  * as-one 适配器只认 `options.model`，并把它交给 `resolveUpstream(model)`：
  * - 真实模型直连键 = `"provider/model"`（如 `maas/spark-x2.6-4b`），走
  *   scheduler.chain → directChain → 该真实模型的凭据端点；
- * - 逻辑模型名（如 `free`）走逻辑模型成员链。
+ * - 聚合模型名（如 `free`）走聚合模型成员链。
  *
  * 因此翻译规则：
  * - `provider` = `as-one`；

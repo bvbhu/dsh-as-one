@@ -164,7 +164,7 @@ export function applyCompaction(opts: ApplyCompactionOptions): () => void {
   const { ctx, runtime, capacity, getSetting } = opts;
   const readConfigSafe = (getSetting: (key: string) => string | null): CompactionComponentConfig => {
     const cfg = readCompactionConfig(getSetting);
-    // `compaction.tiers` JSON 为空时，用逻辑模型 members 作为 quilt tier。
+    // `compaction.tiers` JSON 为空时，用聚合模型 members 作为 quilt tier。
     if (cfg.tiers.length === 0 && cfg.logicalModel !== "") {
       cfg.tiers = tiersFromLogicalModel(runtime.registry, cfg.logicalModel);
     }
@@ -267,7 +267,7 @@ export function applyCompaction(opts: ApplyCompactionOptions): () => void {
    *
    * 语义是「除了换了个够大的模型，其余与 DSH 自带压缩完全一致」：
    * - 提示词用**宿主原样**（直接从 options 里取，不替换、不追加）；
-   * - 挑模型：按调度顺序（`scheduler.chain`）遍历压缩逻辑模型的成员，
+   * - 挑模型：按调度顺序（`scheduler.chain`）遍历压缩聚合模型的成员，
    *   在**上下文窗口装得下整段区域**的模型里随机取一个；
    * - 随机是为了摊平负载：同档位多个够大的模型时，不要每次都压到同一个号上；
    * - 一个够大的都没有 → 返回 undefined，回退宿主原摘要（即"会话模型兜底"）。
@@ -352,7 +352,7 @@ export function applyCompaction(opts: ApplyCompactionOptions): () => void {
     const capacities = new Map<string, { contextWindow: number; maxTokens: number }>();
     for (const tier of quilt.tiers) {
       for (const model of tier.models) {
-        // 逻辑模型成员：contextWindow 从 registry 的真实模型定义读（members 的顺序 = tier）。
+        // 聚合模型成员：contextWindow 从 registry 的真实模型定义读（members 的顺序 = tier）。
         const info = runtime.registry.getRealModel(model.provider, model.model);
         const window = info?.maxInputTokens ?? undefined;
         capacities.set(model.key, {

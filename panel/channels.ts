@@ -10,7 +10,7 @@
  *
  * 两处边界:
  *   - 三个域外闭包(`realModelMap` / `modelViewOf` / `stripMemberFromLogicalModels`)
- *     被别的域(逻辑模型 / 模型总览)共用,留在 createPanel,经 deps 传入。
+ *     被别的域(聚合模型 / 模型总览)共用,留在 createPanel,经 deps 传入。
  *   - 进程级共享状态(`chQuotaCache` 等)在本文件模块级 —— 网关侧
  *     `AppSchedulerRepo.quotaSnapshot` 要读同一份(`chQuotaTableForScheduler`),
  *     所以它必须随本文件导出,而不能留在 createPanel 里。
@@ -121,7 +121,7 @@ export interface ChannelsDomainDeps {
   realModelMap: (pid?: string) => Map<string, ModelView>;
   /** 单模型查找。 */
   modelViewOf: (provider: string, model: string) => ModelView | undefined;
-  /** 从所有逻辑模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
+  /** 从所有聚合模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
   stripMemberFromLogicalModels: (targetRealModelId: string) => number;
 }
 

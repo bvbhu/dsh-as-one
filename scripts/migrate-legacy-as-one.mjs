@@ -19,7 +19,7 @@
  * | sensenova-0/deepseek-v4-flash | 改写 | sensenova / deepseek-v4-flash |
  * | deepseek-v4-flash | 改写 | sensenova / deepseek-v4-flash(用户点名) |
  * | chatgpt/luna | 改写 | chatgpt / luna |
- * | nexus-flash | **删除**(旧逻辑模型,当时成员不可考) |
+ * | nexus-flash | **删除**(旧聚合模型,当时成员不可考) |
  * | image | **删除**(旧图像桥伪模型,走的视觉端点不可考) |
  * | compact | **删除**(旧压缩伪模型,同上) |
  *

@@ -4,7 +4,7 @@
  * 三种分组模式（OverviewPage 的选择器记忆在 localStorage）：
  * - conv        按对话（conv 为 null/0 的按 real_model_id 归类）—— 现状默认；
  * - real_model  按真实模型（组标签 = provider 徽标 + 模型名）；
- * - logical_model 按逻辑模型（null → 「直连」）。
+ * - logical_model 按聚合模型（null → 「直连」）。
  *
  * 组摘要指标：条数/OK/FAIL、TTFT p50+max（有样本才算，非流式显示 —）、
  * latency p50+max、tok/s 均值、缓存命中率（cached_sum/prompt_sum）、最近活动，
@@ -15,7 +15,7 @@
  */
 import type { InflightLease, RecentRequest } from "../panel/types.js";
 
-/** 「直连」文案：逻辑模型为空 = 客户端直接调真实模型。 */
+/** 「直连」文案：聚合模型为空 = 客户端直接调真实模型。 */
 export const DIRECT_LABEL = "直连";
 
 /** 实时日志分组模式。 */
@@ -113,8 +113,8 @@ export function sourceLabel(r: RecentRequest): { text: string; heuristic: boolea
 /**
  * bill 压缩产生的会话 id（2026-12-11 实测确认）。
  *
- * bill(billion-context) 调 `free*` 逻辑模型做外部摘要时，session_id 形如
- * `free-200k:lnx-6761ca` / `free-1m:lnx-af7b742e` —— 前缀是**逻辑模型名**。
+ * bill(billion-context) 调 `free*` 聚合模型做外部摘要时，session_id 形如
+ * `free-200k:lnx-6761ca` / `free-1m:lnx-af7b742e` —— 前缀是**聚合模型名**。
  *
  * ⚠️ 不能按「带前缀」判 bill：换挡重试也会拼前缀
  * （`maas/spark-x2.6-4b:lnx-…`、`openrouter/openrouter/free:lnx-…`），
@@ -128,7 +128,7 @@ export const BILL_SESSION_RE = /^free[^:]*:/;
  *
  * ⚠️ 为什么不能用 `slice(0, 8)`：as-one 派生的会话号形如
  * `auto:lnx-218fe4179aeca7c1`（core/gateway/session.ts 的 deriveSessionId 产出
- * `lnx-<sha256 前 32 位>`，前面再拼逻辑模型名 `auto:`）。前 8 位正好被
+ * `lnx-<sha256 前 32 位>`，前面再拼聚合模型名 `auto:`）。前 8 位正好被
  * `auto:lnx` 前缀吃光，哈希一个字符都没露出来 —— 同屏 7 条在途租约全部截成
  * `auto:lnx`，用户无法区分是哪个会话（本 bug 的根因）。
  *
@@ -140,7 +140,7 @@ export const BILL_SESSION_RE = /^free[^:]*:/;
  */
 export function shortSessionId(sid: string): string {
   const s = sid.trim();
-  // 形如 <前缀>:lnx-<hash>：保留前缀（它承载逻辑模型名信息），露 hash 前 8 位。
+  // 形如 <前缀>:lnx-<hash>：保留前缀（它承载聚合模型名信息），露 hash 前 8 位。
   const prefixed = /^([^:]+):lnx-([0-9a-fA-F]+)$/.exec(s);
   if (prefixed) {
     const hash = prefixed[2];
@@ -173,7 +173,7 @@ export function shortSessionId(sid: string): string {
  */
 export function leaseOriginLabel(l: Pick<InflightLease, "session_title" | "session_id">): string {
   const sid = typeof l.session_id === "string" ? l.session_id.trim() : "";
-  // bill 压缩优先（与组头同口径）：bill 调 free* 逻辑模型做外部摘要，session_id
+  // bill 压缩优先（与组头同口径）：bill 调 free* 聚合模型做外部摘要，session_id
   // 形如 free-200k:lnx-… / free:lnx-…，origin/purpose 五字段全空，只能靠前缀判。
   if (sid !== "" && BILL_SESSION_RE.test(sid)) return "bill 压缩";
   const title = typeof l.session_title === "string" ? l.session_title.trim() : "";
@@ -263,7 +263,7 @@ export function realModelSummary(rows: RecentRequest[]): string {
   return sorted.length === 1 ? sorted[0][0] : `${sorted[0][0]} +${sorted.length - 1}`;
 }
 
-/** 组头逻辑模型：主逻辑模型 +N（多模型时）；空逻辑模型按「直连」。 */
+/** 组头聚合模型：主聚合模型 +N（多模型时）；空聚合模型按「直连」。 */
 export function logicalModelSummary(rows: RecentRequest[]): string {
   const values = rows.map((r) => r.logical_model || DIRECT_LABEL);
   const distinct = [...new Set(values)];
@@ -364,7 +364,7 @@ function prettyTitleOf(first: RecentRequest): string | null {
   return pretty === "" ? null : pretty;
 }
 
-/** 组标签：conv → #n；real_model → 真实模型全名；logical_model → 逻辑模型或「直连」。 */
+/** 组标签：conv → #n；real_model → 真实模型全名；logical_model → 聚合模型或「直连」。 */
 function groupLabel(mode: RecentGroupMode, rows: RecentRequest[]): string {
   if (mode === "session") {
     const first = rows[0];

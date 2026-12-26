@@ -807,7 +807,7 @@ body {
   white-space: nowrap;
 }
 
-/* ── 逻辑模型编辑器(LogicalModelEditor) ───────────────────── */
+/* ── 聚合模型编辑器(LogicalModelEditor) ───────────────────── */
 
 .editor {
   display: flex;
@@ -1197,7 +1197,7 @@ body {
   border-radius: 4px;
   padding: 1px 5px;
 }
-/* 直连卡:逻辑模型为空 = 客户端直连真实模型(虚线边框 + 略不同底色)。*/
+/* 直连卡:聚合模型为空 = 客户端直连真实模型(虚线边框 + 略不同底色)。*/
 .ov-inflightDirect {
   border-style: dashed;
   border-color: var(--ok-line);
@@ -1279,7 +1279,7 @@ body {
    已否掉横向滚动),所以只给三个「能伸缩」的列中的两个百分比,剩下的宽度**全部**
    交给「供应商/真实模型」列(不写 width = 自动吸收剩余):它本来就是最长内容的列,
    宽屏多出的空间放这里不像数值列那样难看,窄屏也能随窗口压缩而不溢出。
-   列顺序:时间 / 逻辑模型 / 真实模型 / 状态 / TTFT / 耗时 / TPS / tokens。 */
+   列顺序:时间 / 聚合模型 / 真实模型 / 状态 / TTFT / 耗时 / TPS / tokens。 */
 .ov-logTbl col.c-time { width: 68px; }
 .ov-logTbl col.c-lm { width: 11%; }
 /* c-real 故意不写宽度:固定布局下它独占剩余宽度。 */
@@ -2299,7 +2299,7 @@ body {
 }
 /* 冷却行:供应商 + 分钟 + 删除,横排。
  *
- * 两行(逻辑模型成员冷却 / 供应商级冷却)必须**同构**:
+ * 两行(聚合模型成员冷却 / 供应商级冷却)必须**同构**:
  * 同样的 1px 边框、10px 圆角、12/14 内边距、32px 控件高。 */
 .cooldownRows {
   margin-top: 0;
@@ -2310,7 +2310,7 @@ body {
   background: var(--surface);
   padding: 12px 14px;
 }
-/* 「逻辑模型成员冷却」标签 —— 做成**带边框的只读框**，外观与同行的
+/* 「聚合模型成员冷却」标签 —— 做成**带边框的只读框**，外观与同行的
  * 「供应商」下拉框一致（用户 2026-11 参考图定案）：同样的宽度、高度、
  * 圆角、内边距、背景。这样两行第一列视觉上是同一种控件。 */
 .cooldownFieldLabel {
@@ -2362,7 +2362,7 @@ body {
 }
 
 /* ── 调度优先级列表:一个列表,分隔占位符分段 ────────────────────
- * 参照逻辑模型列表(.rows > .rowCard)。分隔条既是段标题(高/次/低/禁用),
+ * 参照聚合模型列表(.rows > .rowCard)。分隔条既是段标题(高/次/低/禁用),
  * 也是该段的添加位(点「＋ 添加」)。P3 不显示 —— 没有规则就是 P3 基线档。 */
 .sched-rows {
   gap: 8px;
@@ -2396,7 +2396,7 @@ body {
 .sched-sep-add {
   margin-left: auto;
 }
-/* ── 子代理模型映射（m12301）：父会话模型 → 子代理逻辑模型 ─────────────
+/* ── 子代理模型映射（m12301）：父会话模型 → 子代理聚合模型 ─────────────
  * 结构与调度规则行同款（.rowCard + 横排 field + 行尾删除），
  * 但不支持拖动排序（映射顺序无意义，按 from 精确匹配）。 */
 .model-map-rows {
@@ -2540,7 +2540,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   gap: 8px;
   list-style: none;
 }
-/* 拖动把手:与逻辑模型档链同款。touch-action:none —— 触摸拖动时不让
+/* 拖动把手:与聚合模型档链同款。touch-action:none —— 触摸拖动时不让
  * 浏览器把 pointer 序列转成页面滚动(指针版拖动的前提)。 */
 .ruleRowCard .dragHandle {
   flex: none;
@@ -2566,7 +2566,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   border-top: 1px solid var(--border);
   padding-top: 10px;
 }
-/* 编辑器:与逻辑模型编辑器同款 .editor + .fieldRow(标签在上)。 */
+/* 编辑器:与聚合模型编辑器同款 .editor + .fieldRow(标签在上)。 */
 .ruleEditor,
 .ruleOpen .editor {
   display: flex;
@@ -3560,7 +3560,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   word-break: break-all;
 }
 
-/* ── 逻辑模型 / 模型总览 子页(移植自既有面板,类名沿用原设计)────────── */
+/* ── 聚合模型 / 模型总览 子页(移植自既有面板,类名沿用原设计)────────── */
 
 .section {
   color: var(--text);
@@ -3571,7 +3571,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 
 /* 两页 section 宽度差异(复用同一 .section,仅 max-width 不同) */
 .lm-section {
-  /* ⚠️ 2026-10-25(m14379):逻辑模型列表在加宽的 content 里居中。     显式 width:min(720px,100%) ——光靠 max-width + margin-inline:auto
+  /* ⚠️ 2026-10-25(m14379):聚合模型列表在加宽的 content 里居中。     显式 width:min(720px,100%) ——光靠 max-width + margin-inline:auto
      会让 flex item 收缩到内容宽(实测 531px),必须给固定宽度。*/
   max-width: 720px;
   width: min(720px, 100%);
@@ -3617,7 +3617,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   margin: 0;
 }
 
-/* 行卡头部(逻辑模型) */
+/* 行卡头部(聚合模型) */
 .rowIdentity {
   display: inline-flex;
   align-items: center;
@@ -4117,7 +4117,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 .foot { margin-top: 0; }
 
 /* ===========================================================================
-   逻辑模型子页(LogicalModelsPage)的scoped
+   聚合模型子页(LogicalModelsPage)的scoped
    样式 ——上方 .rows/.rowCard/.rowBtn/.addButton/.editor 等通用块由供应商页等   共用,不能改这里对 .lm-section 作用域内的差异做同值覆盖。   =========================================================================== */
 
 /* ul.rows:gap 8px(通用块是供应商页的 10px) */

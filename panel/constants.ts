@@ -103,7 +103,7 @@ export const CH_CATALOG_PROVIDERS = new Set(["trae", "workbuddy", "sensenova", "
  * 策略机器键 → 显示名 —— 逐字对齐既有的 `_STRATEGY_LABELS`。
  *
  * ⚠️ 是「中文 + 英文全名」而不是简短中文:这个值经 `strategy_label` 回给面板,
- * 而面板的逻辑模型页用的是自己的 `STRATEGY_LABELS`(同款全名)。两处写不一样
+ * 而面板的聚合模型页用的是自己的 `STRATEGY_LABELS`(同款全名)。两处写不一样
  * 会让同一个策略在 API 响应和页面标签里显示成两个名字。
  */
 export const STRATEGY_LABELS: Record<string, string> = {
@@ -371,7 +371,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   // - `retry.max_failover_attempts`(直连换档次数上限)→ maxAttempts 统一为
   //   `max(策略上限, 链长)`;
   // - `retry.rate_limit_max_retries`(429 同端点重试上限)→ 跟随 maxAttempts;
-  // - `retry.logical_switch_delay_s`(逻辑模型换档间隔)→ 固定无间隔;
+  // - `retry.logical_switch_delay_s`(聚合模型换档间隔)→ 固定无间隔;
   // - `retry.factor`(退避递增倍数)→ 固定 2;
   // - `retry.reset_deadline_min_lead_s`(到期前最少提前)→ 机制已删,reset_deadline
   //   不再参与 shouldRetry 裁决。
@@ -473,7 +473,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     key: "retry.logical_max",
     def: "1",
     kind: "int",
-    // 标签保持单行(用户 2026-11):「(作为逻辑模型成员)」在 140px 标签列里会
+    // 标签保持单行(用户 2026-11):「(作为聚合模型成员)」在 140px 标签列里会
     // 折成两行把行高撑到 64px,破坏整列的垂直节奏。
     label: "最大重试次数（逻辑）",
     min: 1,
@@ -494,7 +494,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     key: "retry.logical_cooldown",
     def: "15",
     kind: "int",
-    label: "逻辑模型冷却（分钟）",
+    label: "聚合模型冷却（分钟）",
     min: 1,
     max: 1440,
     hidden: true,
@@ -535,7 +535,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   },
   // ── 重路由车道(辅助请求换模型) ────────────────────────────────────────
   // 键名与 `src/reroute.ts` 的 REROUTE_SETTING_KEYS 逐字对应;**默认空 = 不重路由**。
-  // 值填 as-one 里的抽象模型名(逻辑模型名),例如 free。
+  // 值填 as-one 里的抽象模型名(聚合模型名),例如 free。
   {
     key: "route.compact",
     def: "",
@@ -563,10 +563,10 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   //
   // ⚠️ 2026-11 用户定案:压缩增强**不再是独立卡片**,只保留「压缩模式」一个下拉,
   // 并进「辅助请求路由」卡。其余三项全部退役:
-  //   - `compaction.enabled`   → 恒启用(路由卡里选了逻辑模型就生效);
-  //   - `compaction.logicalModel` → 复用同卡的 `route.compact`(逻辑模型名,一一真源);
-  //   - `compaction.tiers`     → 由该逻辑模型的 members 自动推导。
-  // 用户原话:「逻辑模型和压缩模式已经提供了所有信息」。
+  //   - `compaction.enabled`   → 恒启用(路由卡里选了聚合模型就生效);
+  //   - `compaction.logicalModel` → 复用同卡的 `route.compact`(聚合模型名,一一真源);
+  //   - `compaction.tiers`     → 由该聚合模型的 members 自动推导。
+  // 用户原话:「聚合模型和压缩模式已经提供了所有信息」。
   {
     key: "compaction.promptMode",
     def: "default",

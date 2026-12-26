@@ -66,7 +66,7 @@ export interface RequestLogRow {
   real_model_id?: unknown;
   /** real_model_id 的别名(`row.get("real_model_id") or row.get("id")`)。 */
   id?: unknown;
-  /** 逻辑模型名;可为 null(直连即真实模型)。 */
+  /** 聚合模型名;可为 null(直连即真实模型)。 */
   logical_model?: unknown;
   provider?: unknown;
   model?: unknown;
