@@ -1765,6 +1765,16 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
           // 恒以 claim=true 调 `auth.checkin`，`confirm` 只改文案），所以只要
           // ok 就打缓存，不看 confirm。
           if (pluginClaim.ok) invalidateCheckinCache(pid);
+          // 2026-12-27：codearts 现在是插件渠道（magpie-codearts），签到成功也
+          // 要清掉该渠道旧的端点冷却；否则补回的积分仍被旧冷却挡着。只清
+          // codearts，dry-run（confirm=false）不动。
+          if (confirm && pid === "codearts" && pluginClaim.ok) {
+            try {
+              ctx.router?.thawProvider?.(pid);
+            } catch {
+              /* 清冷却失败不影响签到结果 */
+            }
+          }
           return pluginClaim;
         }
       }

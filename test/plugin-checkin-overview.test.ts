@@ -150,6 +150,26 @@ describe("checkinOverview / checkinAll 覆盖插件渠道", () => {
     }
   });
 
+  it("checkinAll(true) 对插件渠道 codearts 也清旧冷却；dry-run 不清", async () => {
+    const { panel, ctx } = await makeHost({ provider: "codearts", statusOutcome: "claimed" });
+    try {
+      const endpointId = "codearts/deepseek-v4.1-flash-1017@codearts/bv_bhu";
+      ctx.router.health.note(endpointId, {
+        ok: false,
+        kind: "quota_exhausted",
+        error: "积分已耗尽",
+        until: Date.now() / 1000 + 600,
+      });
+      expect(ctx.router.health.known(endpointId)).toBe(true);
+      await panel.checkinAll(false);
+      expect(ctx.router.health.known(endpointId)).toBe(true);
+      await panel.checkinAll(true);
+      expect(ctx.router.health.known(endpointId)).toBe(false);
+    } finally {
+      ctx.db.close();
+    }
+  });
+
   it("插件没有 auth.checkin 钩子 → 概览不出行、全部签到不摆失败行（能力缺失 ≠ 失败）", async () => {
     const { panel, pluginCheckin, ctx } = await makeHost({ provider: "workrally", supported: false });
     try {
