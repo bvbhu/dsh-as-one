@@ -181,9 +181,13 @@ export class Planner {
           affinityResult = new Plan(item, cooling ? "affinity_sticky" : "affinity", true);
           break;
         }
-        // 只是忙 → 保 pin;但粘性不换号一族**就地失败**,不下探到同模型的另一个
-        // 账号(那是并发溢出,不是「更好的上游」,换过去等于悄悄换了号)。
-        if (stickyNoSwitch) return new Plan(null, "all_busy");
+        // 只是忙 → 保 pin,继续按序找同模型的其它空闲账号。
+        //
+        // 2026-12-27 用户定案：这里以前对 sensenova 直接 `all_busy`，把「并发
+        // 溢出」误当成「限流换号」—— 单会话相邻请求会因此拿到 503「并发已满」。
+        // 并发不是账号故障，也不是换号：pin 保留，本轮临时顺延到另一个空闲账号，
+        // 下一轮仍优先回到 pin。真正禁止换号的是 429（见 sticky.ts 与 finish 的
+        // `keepPin`），不是「当前这个号忙」。
         break;
       }
       // ⚠️ **pin 不在本次链上 ≠ 端点失效**(2026-12-21 task-55,与 router.ts 同口径):

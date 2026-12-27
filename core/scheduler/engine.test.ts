@@ -1491,7 +1491,7 @@ describe("Planner.plan/commit/finish", () => {
     expect(p3.item!.endpoint.endpointId).not.toBe(pinnedId);
   });
 
-  it("粘性不换号(sensenova):粘住的号并发满了 → all_busy,不溢出到另一个号", () => {
+  it("粘性不换号(sensenova):粘住的号并发满了 → 临时顺延到另一个空闲号,pin 保留", () => {
     const repo = new InMemoryRepo();
     repo.setLogicalModel("sn-flash", { strategy: "ordered-fallback" });
     repo.setMembers("sn-flash", [{ provider: "sensenova", model: "deepseek-v4-flash" }]);
@@ -1504,12 +1504,20 @@ describe("Planner.plan/commit/finish", () => {
     const p1 = planner.plan(chain, { sessionId: "s" });
     const pinnedId = p1.item!.endpoint.endpointId;
     const lid1 = planner.commit(p1, { sessionId: "s" });
-    // 同一会话第二次进:粘住的号占满 → 直接 all_busy(另一个号空闲也不换)。
+    // 同一会话第二次进:粘住的号占满 → **不再 all_busy**;本轮临时走另一个
+    // 空闲号，pin 必须保留，下一轮仍回到粘住的号。
     const p2 = planner.plan(chain, { sessionId: "s" });
-    expect(p2.failed).toBe(true);
-    expect(p2.reason).toBe("all_busy");
+    expect(p2.failed).toBe(false);
+    expect(p2.reason).toBe("ordered");
+    expect(p2.item!.endpoint.endpointId).not.toBe(pinnedId);
     expect(planner.pins.get("s")).toBe(pinnedId);
+    const lid2 = planner.commit(p2, { sessionId: "s" });
+    expect(planner.pins.get("s")).toBe(pinnedId);
+    planner.finish(p2, { leaseId: lid2, sessionId: "s", ok: true });
     planner.finish(p1, { leaseId: lid1, sessionId: "s", ok: true });
+    const p3 = planner.plan(chain, { sessionId: "s" });
+    expect(p3.reason).toBe("affinity");
+    expect(p3.item!.endpoint.endpointId).toBe(pinnedId);
   });
 
 
