@@ -14,7 +14,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionCurrentRoute } from "@as-one/panel-ui";
 
-import { labelOf, logicalLabelOf, providerLabelOf } from "../src/client/routeBadge.js";
+import { labelOf, logicalLabelOf, providerLabelOf, statusWordOf } from "../src/client/routeBadge.js";
 
 /** 本次需求的原始场景:`astudio(Auto → Qwen3.8-Flash)`。 */
 function route(over: Partial<SessionCurrentRoute> = {}): SessionCurrentRoute {
@@ -90,5 +90,14 @@ describe("`logicalLabelOf`", () => {
   it("空串与 null 都当作「没名字」,返回 null", () => {
     expect(logicalLabelOf(route({ logical_model: null, logical_display_name: null }))).toBeNull();
     expect(logicalLabelOf(route({ logical_display_name: "", logical_model: "" }))).toBeNull();
+  });
+});
+
+describe("状态词(`statusWordOf`,2026-12-25 压缩时改「正在压缩」)", () => {
+  it("压缩时「正在压缩」;非压缩 in_flight「正在使用」;空闲「预计使用」", () => {
+    expect(statusWordOf(route({ in_flight: true }), true)).toBe("正在压缩");
+    expect(statusWordOf(route({ in_flight: false }), true)).toBe("正在压缩");
+    expect(statusWordOf(route({ in_flight: true }), false)).toBe("正在使用");
+    expect(statusWordOf(route({ in_flight: false }), false)).toBe("预计使用");
   });
 });
