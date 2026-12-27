@@ -872,6 +872,7 @@ export default function UsageStatsPage(): React.JSX.Element {
                                       </span>
                                       <span className="usage-val">{full(m.tokens)}</span>
                                       <span className="usage-pct">{fmtPct(m.percent)}</span>
+                                      <span className="usage-lat" title="每请求平均耗时">{fmtAvgLatency(m.avg_latency_ms)}</span>
                                     </div>
                                   ))}
                                 </div>
