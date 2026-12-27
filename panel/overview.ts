@@ -1223,7 +1223,8 @@ function validateSettingWrites(
         ? range
         : "all";
       const gran: UsageGranularity = granularity === "month" ? "month" : "day";
-      const grp: UsageGroup = group === "logical" ? "logical" : "model";
+      const grp: UsageGroup =
+        group === "logical" || group === "provider" ? group : "model";
       const src: UsageSource =
         source === "gateway" || source === "external" ? source : "all";
 
@@ -1305,13 +1306,16 @@ function validateSettingWrites(
       // 模型,落进「按聚合模型」会把 `provider/model` 伪键塞进榜/趋势/供应商环/KPI。
       // 既定口径是**没有「其他」桶、直接跳过**;网关直连真实模型(无逻辑名)同样
       // 跳过。group=model 与 source=external 的模型统计不受影响。
+      // group=provider 与 model 同口径:外部行、无逻辑名的直连行都参与按供应商聚合。
       const skipRow = (row: UsageStatRow): boolean =>
         grp === "logical" && (!row.gateway || !(row.logical_model ?? "").trim());
 
       const seriesKeyOf = (row: UsageStatRow): string =>
         grp === "model"
           ? `${row.provider}/${row.model}`
-          : String(row.logical_model ?? "").trim() || `${row.provider}/${row.model}`;
+          : grp === "provider"
+            ? row.provider
+            : String(row.logical_model ?? "").trim() || `${row.provider}/${row.model}`;
 
       const seriesMeta = (key: string): { name: string; provider: string | null; logical_model: string | null } => {
         if (grp === "model") {
@@ -1322,6 +1326,9 @@ function validateSettingWrites(
             logical_model: null,
           };
         }
+        // provider:键就是供应商名,name 即供应商名、provider/logical_model 置空 ——
+        // 前端 seriesLabel/rowSub 不重复显示「供应商/供应商」。
+        if (grp === "provider") return { name: key, provider: null, logical_model: null };
         if (isLogicalModelName(key)) return { name: key, provider: null, logical_model: key };
         const idx = key.indexOf("/");
         if (idx >= 0) return { name: key, provider: key.slice(0, idx), logical_model: null };

@@ -214,7 +214,14 @@ export interface RuntimeSnapshot {
  */
 export type UsageRange = "all" | "7" | "30" | "90" | "365" | "today" | "yesterday";
 export type UsageGranularity = "day" | "month";
-export type UsageGroup = "model" | "logical";
+/**
+ * 用量统计的分组维度(统计维度控件三档,2026-12-27 用户定案新增「按供应商」):
+ * - `model`    —— 按 `provider/model` 真实模型(网关 + 外部行都参与);
+ * - `logical`  —— 按聚合模型名(仅网关里有逻辑名的行,外部行与直连行跳过);
+ * - `provider` —— 按供应商:同供应商多模型合并成一条序列,展开行给该供应商
+ *                 下的模型明细;与 model 一样包含外部行与无逻辑名的行。
+ */
+export type UsageGroup = "model" | "logical" | "provider";
 
 /**
  * 用量数据来源。

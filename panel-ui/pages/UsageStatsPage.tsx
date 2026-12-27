@@ -100,7 +100,8 @@ function fmtAvgLatency(ms: number | null | undefined): string {
 
 /** 图例 / 提示里的序列名:按模型时是 `provider/model`(照参考面板)。 */
 function seriesLabel(s: UsageSeries, group: UsageGroup): string {
-  return group === "logical" || !s.provider ? s.name : `${s.provider}/${s.name}`;
+  // provider 模式 seriesMeta 把 provider 置空、name 即供应商名 —— 不加前缀。
+  return group === "logical" || group === "provider" || !s.provider ? s.name : `${s.provider}/${s.name}`;
 }
 
 /** 序列取色:索引对齐 series 数组次序;「其他」恒为灰。 */
@@ -275,10 +276,14 @@ export default function UsageStatsPage(): React.JSX.Element {
     : "";
 
   const rowSub = (s: UsageSeries): string => {
+    // provider 模式:副行给「N 个模型」(「其他」行给「N 个供应商」),
+    // 与下方各供应商 section 的副行风格一致。
+    if (group === "provider") {
+      return s.is_other ? `${s.folded?.length ?? 0} 个供应商` : `${s.models.length} 个模型`;
+    }
     if (s.provider) return s.provider;
     return group === "logical" && !s.is_other ? "聚合模型" : "";
   };
-
   // ---- 趋势图 -------------------------------------------------------------
   const chart = React.useMemo(() => {
     const all = data?.buckets ?? [];
@@ -525,6 +530,17 @@ export default function UsageStatsPage(): React.JSX.Element {
           >
             按聚合模型
           </button>
+          {/* 2026-12-27 用户定案:第三档「按供应商」——同供应商多模型合并成一条
+              序列;此模式隐藏「模型用量」列表,页面主要展示供应商列表(下方
+              「各供应商用量」在按聚合模型模式下隐藏,见各自渲染条件)。 */}
+          <button
+            type="button"
+            className={group === "provider" ? "on" : ""}
+            aria-pressed={group === "provider"}
+            onClick={() => setGroup("provider")}
+          >
+            按供应商
+          </button>
         </div>
         <button type="button" className="usage-refresh" disabled={loading} onClick={() => void load()}>
           {loading ? "加载中…" : "刷新"}
@@ -566,11 +582,17 @@ export default function UsageStatsPage(): React.JSX.Element {
               </div>
             </div>
             <div className="usage-card">
-              <div className="usage-card-k">{group === "logical" ? "最常用聚合模型" : "最常用模型"}</div>
+              <div className="usage-card-k">
+                {group === "logical" ? "最常用聚合模型" : group === "provider" ? "最常用供应商" : "最常用模型"}
+              </div>
               <div className="usage-card-v usage-card-v-sm">{top?.name ?? "—"}</div>
               <div className="usage-card-s">
                 {/* 按聚合模型统计时,库中 logical_model 可能整列为 NULL ⇒ 全归「其他」,top 为 null */}
-                {top ? top.provider ?? (group === "logical" ? "聚合模型" : "") : "全部归「其他」"}
+                {top
+                  ? group === "provider"
+                    ? `${top.models.length} 个模型`
+                    : top.provider ?? (group === "logical" ? "聚合模型" : "")
+                  : "全部归「其他」"}
               </div>
             </div>
           </div>
@@ -710,6 +732,9 @@ export default function UsageStatsPage(): React.JSX.Element {
             ) : null}
           </section>
 
+          {/* 按供应商模式隐藏「模型用量」列表:页面主要展示供应商列表(下方
+              「各供应商用量」保留);model/logical 模式保留。 */}
+          {group !== "provider" ? (
           <section className="usage-sec">
             <h2>模型用量</h2>
             <div ref={donutEl} className="usage-split">
@@ -784,7 +809,11 @@ export default function UsageStatsPage(): React.JSX.Element {
               </ol>
             </div>
           </section>
+          ) : null}
 
+          {/* 按供应商模式隐藏:序列已是供应商,下方「各供应商用量」列表与上方
+              「供应商用量」列表重复两遍同一份数据;model/provider 模式保留。 */}
+          {group !== "logical" ? (
           <section className="usage-sec">
             <h2>各供应商用量</h2>
             <div className="usage-split">
@@ -901,6 +930,7 @@ export default function UsageStatsPage(): React.JSX.Element {
               </ol>
             </div>
           </section>
+          ) : null}
 
           <p className="hint usage-foot">
             统计截至 {data.last_day ?? "—"} · 区间 {rangeText}
