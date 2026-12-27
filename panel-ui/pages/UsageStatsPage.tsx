@@ -811,8 +811,8 @@ export default function UsageStatsPage(): React.JSX.Element {
           </section>
           ) : null}
 
-          {/* 按供应商模式隐藏:序列已是供应商,下方「各供应商用量」列表与上方
-              「供应商用量」列表重复两遍同一份数据;model/provider 模式保留。 */}
+          {/* 按聚合模型模式隐藏「各供应商用量」列表:逻辑模型不按供应商聚合,
+              两套口径并列会互相矛盾;model/provider 模式保留。 */}
           {group !== "logical" ? (
           <section className="usage-sec">
             <h2>各供应商用量</h2>
