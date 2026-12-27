@@ -172,6 +172,14 @@ describe("往返（草稿 → JSON → 草稿）", () => {
 });
 
 describe("校验：非法值被拒", () => {
+  it("四个匹配条件全空 = 匹配一切：ruleProblem 通过，ruleToJson 产出 match:{}", () => {
+    const d = ruleFromJson({ match: {}, action: { retry: false } });
+    expect(ruleProblem(d)).toBeNull();
+    const j = ruleToJson(d);
+    expect(j.match).toEqual({});
+    expect(j.action).toEqual({ retry: false });
+  });
+
   it("指定时间 25:00 ⇒ 拒", () => {
     expect(ruleProblem(withMatch({ cooldown: "time-beijing", cooldownTime: "25:00" }))).not.toBeNull();
     expect(cooldownProblem(withMatch({ cooldown: "time-utc", cooldownTime: "25:00" }))).not.toBeNull();

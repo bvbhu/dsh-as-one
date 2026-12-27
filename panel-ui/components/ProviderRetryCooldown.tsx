@@ -16,10 +16,10 @@
  *   下一个日界」就在规则里给时间点形态的 `action.cooldown`(`"00:00"` 北京 /
  *   `"utc 00:00"`)—— 通过**匹配机制**表达,而不是隐式的全局覆盖表。
  *
- * ## ⚠️ 2026-12-16 用户定案「删除兜底规则和对应机制,只通过匹配机制匹配主要错误」
- * - 「兜底规则」(`match:{}`)机制已删:本组件不再有「兜底冷却」编辑块;库里
- *   残留的空匹配规则读入时**丢弃**(正式清理走 `scripts/remove-fallback-rules.mjs`),
- *   保存后自然消失 —— 与用户「清掉,兜底规则也清」一致。
+ * ## 2026-12-27 用户定案：匹配条件全空 = 匹配一切
+ * - 四个匹配输入（族/状态码/业务码/消息正则）全空时不再报错；保存为
+ *   `match: {}`，引擎本来就把空 match 视为「匹配该供应商的一切错误」；
+ * - 读取时也不再丢弃空 match 规则 —— 它现在是普通可编辑规则；
  * - 429 的等待间隔 = 规则 `action.cooldown` 秒数(没配走通用退避);全局
  *   `retry.rate_limit_*` 四项设置已删。
  *
@@ -54,9 +54,7 @@
  * - 本地基底**乐观更新**:连续快速编辑时后一次 merge 必须包含前一次的改动
  *   (否则 latest-wins 会把前一次丢掉);保存失败则 load() 从库里重读 = 回滚,
  *   界面不撒谎。
- * - 一行规则四个匹配条件全空时不允许保存(不限条件规则要靠手写 JSON 表达,
- *   后端深校验接受它,但 UI 不主动生成 —— 免得「新增规则」一键写出吃掉全部
- *   窄规则的宽规则)。
+ * - 一行规则四个匹配条件全空 = 匹配一切（2026-12-27 用户定案，UI 直接支持）。
  *
  * ## 已知限制(有意为之,范围约束)
  * 规则级只序列化本组件认识的字段;手写进库的规则级未知字段在下次保存时会被
@@ -84,23 +82,6 @@ const KIND_OPTIONS = [
   "connection",
   "quota_exhausted",
 ] as const;
-
-/* ── 空匹配规则(已废弃)的识别 ── */
-
-/**
- * 是不是「空匹配规则」(`match` 四项全空)。
- *
- * ⚠️ 2026-12-16 用户定案「删除兜底规则和对应机制」:这种规则不再由 UI 生成,
- * 库里残留的(迁移脚本 `migrate-cooldown-to-fallback-rules.mjs` 写入的或手写的)
- * 读入时**丢弃** —— 保存后自然消失;正式清理走 `scripts/remove-fallback-rules.mjs`。
- * 判据与引擎 `matchesRuleMatch` 一致:四个条件全是 undefined ⇒ 匹配一切。
- */
-function isUnconditionalRuleJson(rule: unknown): boolean {
-  if (rule === null || typeof rule !== "object" || Array.isArray(rule)) return false;
-  const match = (rule as Record<string, unknown>)["match"];
-  if (match === null || typeof match !== "object" || Array.isArray(match)) return false;
-  return Object.keys(match as Record<string, unknown>).length === 0;
-}
 
 /* ── 存储形状(引擎 ProviderRetryPolicy 的 JSON 形态;只声明本组件用到的字段) ── */
 
@@ -287,9 +268,6 @@ export function ruleToJson(d: RuleDraft): RetryRuleJson {
 
 /** 行级校验(保存前的前端闸;后端深校验兜底同一套口径)。返回 null = 通过。导出供单测。 */
 export function ruleProblem(r: RuleDraft): string | null {
-  if (r.kind === "" && r.status.trim() === "" && r.code.trim() === "" && r.message.trim() === "") {
-    return "至少填一个匹配条件(要匹配该供应商的一切错误,手写 match:{} 的 JSON)";
-  }
   if (r.status.trim() !== "" && !/^\d+$/.test(r.status.trim())) {
     return "状态码必须是整数(如 429),留空 = 不限";
   }
@@ -392,10 +370,8 @@ export function ProviderRetryCooldown(props: { provider: string }): React.JSX.El
       const entryRules: unknown =
         entryIndex >= 0 ? (policies[entryIndex]!["rules"] as unknown) : undefined;
       const list: unknown[] = Array.isArray(entryRules) ? (entryRules as unknown[]) : [];
-      // 空匹配规则(已废弃的「兜底规则」,2026-12-16 删除)读入时丢弃:
-      // UI 不再有它的编辑块,留在表里只会挡保存(全空行不合法)。
-      const normal = list.filter((r) => !isUnconditionalRuleJson(r));
-      setRules(normal.map((r) => ruleFromJson(r)));
+      // 空 match 规则现在是普通规则（匹配一切），不能丢。
+      setRules(list.map((r) => ruleFromJson(r)));
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -501,8 +477,8 @@ export function ProviderRetryCooldown(props: { provider: string }): React.JSX.El
   }
 
   function addRule(): void {
-    // 新行四项全空 = 非法,不会触发保存;填上第一个匹配条件后的第一次 commit
-    // 才落库 —— 「+ 新增规则」永远不会写出垃圾规则。
+    // 新行四项全空 = 匹配一切的宽规则；用户填了处置（重试/冷却）后第一次
+    // commit 才落库。宽规则会吃掉后面的窄规则，建议放在规则表最后。
     setRules((rows) => [...rows, blankRule()]);
   }
 
