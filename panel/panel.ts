@@ -582,95 +582,106 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     // 逐账号只读活动列表:codeartsIdeCheckin(confirm:false) 只发签名的
     // delivery GET,不发 claim/confirm 写请求;已签/可领由上游 status 给出。
     // 每个账号的 error 只写入这一行;不和 workbuddy/其它渠道共用 message 变量。
+    //
+    // ⚠️ 2026-12-29 用户要求「接上自动签到钩子」:插件绑定的 codearts 与
+    // trae/workbuddy/astudio/workbuddy-ai 同口径 —— 打开/刷新渠道页查询签到
+    // 状态时走插件 auth.checkin(magpie 契约无 claim 参数,未签即领),不再
+    // 只读原生状态。插件行回 null(未绑定/插件无钩子/无账号)才落回下方原生
+    // 只读分支 —— 非插件绑定行为逐字不变。
     if (ctx.registry.getProvider("codearts")) {
-      const row = await cachedChannel("codearts", async () => {
-        const accounts = await chd.methods.getChannelAccounts("codearts").catch(() => []);
-        if (accounts.length === 0) return null;
-        const rows = await ctx.vault.list("codearts");
-        let checkedIn = 0;
-        let pending = 0;
-        let dailyCredit = 0;
-        let error: string | null = null;
-        let reason: string | null = null;
-        const credits: number[] = [];
-        for (const acc of accounts) {
-          const full = rows.find((r) => r.username === acc.label);
-          const raw = (full?.raw ?? {}) as Record<string, unknown>;
-          const accessKey = typeof raw["accessKey"] === "string" ? raw["accessKey"] : "";
-          const secretKey = typeof raw["secretKey"] === "string" ? raw["secretKey"] : "";
-          if (accessKey === "" || secretKey === "") {
-            error = error ?? `账号 ${acc.label} 缺少 accessKey/secretKey`;
-            continue;
-          }
-          try {
-            const res = await codeartsIdeCheckin(
-              {
-                accessKey,
-                secretKey,
-                ...(typeof raw["securityToken"] === "string" && raw["securityToken"] !== ""
-                  ? { securityToken: raw["securityToken"] }
-                  : {}),
-                ...(typeof raw["domainId"] === "string" && raw["domainId"] !== ""
-                  ? { domainId: raw["domainId"] }
-                  : {}),
-                label: acc.label,
-              },
-              { confirm: false },
-            );
-            if (res.code === -1 && /没有签到活动/.test(res.message)) {
-              reason = reason ?? "该渠道当前没有签到活动";
+      const pluginRow = await cachedChannel("codearts", () => pluginCheckinRowOf("codearts"));
+      if (pluginRow !== null) {
+        channels.push(pluginRow);
+      } else {
+        const row = await cachedChannel("codearts", async () => {
+          const accounts = await chd.methods.getChannelAccounts("codearts").catch(() => []);
+          if (accounts.length === 0) return null;
+          const rows = await ctx.vault.list("codearts");
+          let checkedIn = 0;
+          let pending = 0;
+          let dailyCredit = 0;
+          let error: string | null = null;
+          let reason: string | null = null;
+          const credits: number[] = [];
+          for (const acc of accounts) {
+            const full = rows.find((r) => r.username === acc.label);
+            const raw = (full?.raw ?? {}) as Record<string, unknown>;
+            const accessKey = typeof raw["accessKey"] === "string" ? raw["accessKey"] : "";
+            const secretKey = typeof raw["secretKey"] === "string" ? raw["secretKey"] : "";
+            if (accessKey === "" || secretKey === "") {
+              error = error ?? `账号 ${acc.label} 缺少 accessKey/secretKey`;
               continue;
             }
-            if (res.code === -1) {
+            try {
+              const res = await codeartsIdeCheckin(
+                {
+                  accessKey,
+                  secretKey,
+                  ...(typeof raw["securityToken"] === "string" && raw["securityToken"] !== ""
+                    ? { securityToken: raw["securityToken"] }
+                    : {}),
+                  ...(typeof raw["domainId"] === "string" && raw["domainId"] !== ""
+                    ? { domainId: raw["domainId"] }
+                    : {}),
+                  label: acc.label,
+                },
+                { confirm: false },
+              );
+              if (res.code === -1 && /没有签到活动/.test(res.message)) {
+                reason = reason ?? "该渠道当前没有签到活动";
+                continue;
+              }
+              if (res.code === -1) {
+                if (res.credit > 0) {
+                  credits.push(res.credit);
+                  dailyCredit += res.credit;
+                }
+                if (res.already) checkedIn += 1;
+                else {
+                  pending += 1;
+                  // codeartsIdeCheckin(confirm:false) 的 message 是「可领取 N 积分(干跑,未写)」——
+                  // 这是给领取调用看的口径；在「只读状态」里展示会让人以为签到坏了。
+                  // 这里改成与其余渠道一致的「今日可领取 N 积分(未签)」。
+                  reason =
+                    reason ??
+                    `今日可领取${res.credit > 0 ? ` ${res.credit} 积分` : ""}(未签)`;
+                }
+                continue;
+              }
+              if (!res.already && res.code !== 0) {
+                error = error ?? res.message;
+                continue;
+              }
+              if (res.already) {
+                checkedIn += 1;
+                reason = reason ?? res.message;
+              } else pending += 1;
               if (res.credit > 0) {
                 credits.push(res.credit);
                 dailyCredit += res.credit;
               }
-              if (res.already) checkedIn += 1;
-              else {
-                pending += 1;
-                // codeartsIdeCheckin(confirm:false) 的 message 是「可领取 N 积分(干跑,未写)」——
-                // 这是给领取调用看的口径；在「只读状态」里展示会让人以为签到坏了。
-                // 这里改成与其余渠道一致的「今日可领取 N 积分(未签)」。
-                reason =
-                  reason ??
-                  `今日可领取${res.credit > 0 ? ` ${res.credit} 积分` : ""}(未签)`;
-              }
-              continue;
+            } catch (e) {
+              error = error ?? errTextOf(e);
             }
-            if (!res.already && res.code !== 0) {
-              error = error ?? res.message;
-              continue;
-            }
-            if (res.already) {
-              checkedIn += 1;
-              reason = reason ?? res.message;
-            } else pending += 1;
-            if (res.credit > 0) {
-              credits.push(res.credit);
-              dailyCredit += res.credit;
-            }
-          } catch (e) {
-            error = error ?? errTextOf(e);
           }
-        }
-        return {
-          provider: "codearts",
-          label: checkinLabelOf("codearts"),
-          supported: true,
-          accounts: accounts.length,
-          countExact: true,
-          checkedIn,
-          pending,
-          dailyCredit: dailyCredit > 0 ? dailyCredit : null,
-          perAccountCredit:
-            credits.length > 1 && new Set(credits).size === 1 ? credits[0]! : null,
-          streak: null,
-          reason,
-          error,
-        };
-      });
-      if (row !== null) channels.push(row);
+          return {
+            provider: "codearts",
+            label: checkinLabelOf("codearts"),
+            supported: true,
+            accounts: accounts.length,
+            countExact: true,
+            checkedIn,
+            pending,
+            dailyCredit: dailyCredit > 0 ? dailyCredit : null,
+            perAccountCredit:
+              credits.length > 1 && new Set(credits).size === 1 ? credits[0]! : null,
+            streak: null,
+            reason,
+            error,
+          };
+        });
+        if (row !== null) channels.push(row);
+      }
     }
 
     // ── minimax:逐账号读签到面板 ──────────────────────────────────────────
@@ -773,7 +784,16 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
 
     // ── minimax:逐账号查(见上方注释:代表账号通道会吞掉数字)──
     if (ctx.registry.getProvider("minimax")) {
-      const row = await cachedChannel("minimax", async () => {
+      // ⚠️ 2026-12-29 用户要求「接上自动签到钩子」:插件绑定的 minimax 与
+      // trae/workbuddy/astudio/workbuddy-ai 同口径 —— 打开/刷新渠道页查询签到
+      // 状态时走插件 auth.checkin(magpie 契约无 claim 参数,未签即领),不再
+      // 只读原生状态。插件行回 null(未绑定/插件无钩子/无账号)才落回下方原生
+      // 只读分支 —— 非插件绑定行为逐字不变。
+      const pluginRow = await cachedChannel("minimax", () => pluginCheckinRowOf("minimax"));
+      if (pluginRow !== null) {
+        channels.push(pluginRow);
+      } else {
+        const row = await cachedChannel("minimax", async () => {
           const summaries = await ctx.vault.list("minimax");
           let checkedIn = 0;
           let pending = 0;
@@ -823,8 +843,9 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
             reason: null,
             error,
           };
-      });
-      if (row !== null) channels.push(row);
+        });
+        if (row !== null) channels.push(row);
+      }
     }
 
     // ── 插件渠道（workbuddy-ai / workrally 等，2026-12-23 用户报「签到未接通」）──

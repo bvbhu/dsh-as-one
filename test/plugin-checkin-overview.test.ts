@@ -27,19 +27,27 @@ interface HostWithCtx {
   ctx: PanelContext;
 }
 
-function seedPluginProvider(dbPath: string, provider: string): void {
+function seedPluginProvider(
+  dbPath: string,
+  provider: string,
+  withCredential = true,
+): void {
   const db = openDatabase(dbPath);
   if (!db.provider.get(provider)) {
     db.provider.insert({ id: provider, base_url: null, protocol: "plugin", env_prefix: null });
   }
-  db.credential.set({
-    provider,
-    username: "user-1",
-    secret: "dummy",
-    refresh_secret: null,
-    expires_at: null,
-    raw_json: null,
-  });
+  // ⚠️ `withCredential=false`：只建 provider 行不建凭据 —— 测「未绑定/无账号
+  // 走原生兜底」时用（原生 minimax 分支 0 凭据时循环不进，不打上游，零网络）。
+  if (withCredential) {
+    db.credential.set({
+      provider,
+      username: "user-1",
+      secret: "dummy",
+      refresh_secret: null,
+      expires_at: null,
+      raw_json: null,
+    });
+  }
   db.close();
 }
 
@@ -50,9 +58,11 @@ async function makeHost(options: {
   outcome?: "claimed" | "done" | "ineligible" | "failed";
   /** 只读状态（claim=false）的返回；不传则按「未签」造。 */
   statusOutcome?: "claimed" | "done" | "ineligible" | "failed";
+  /** 默认 true（provider + 凭据都建）；false = 只建 provider 行（测原生兜底）。 */
+  seedCredential?: boolean;
 }): Promise<HostWithCtx & { pluginCheckin: ReturnType<typeof vi.fn> }> {
   const dbPath = join(mkdtempSync(join(tmpdir(), "as-one-plugin-checkin-")), "as-one.db");
-  seedPluginProvider(dbPath, options.provider);
+  seedPluginProvider(dbPath, options.provider, options.seedCredential !== false);
   const rt = await setupAsOne({ dbPath, env: {} });
   const host = createPanelHost(rt, { gatewayPort: 4000 });
   const ctx = (host as unknown as { ctx: PanelContext }).ctx;
@@ -316,6 +326,143 @@ describe("签到总览命中按日缓存（插件渠道零上游重复）", () =
         dailyCredit: 75,
       });
       expect(statusCalls()).toBe(2);
+    } finally {
+      ctx.db.close();
+    }
+  });
+});
+
+// ── 2026-12-29 用户要求：minimax / codearts 概览也接上自动签到钩子 ──────────────
+//
+// 事故形态：`checkinOverviewImpl` 里 minimax 与 codearts 各有原生只读分支
+// （minimaxSigninStatus / codeartsIdeCheckin confirm:false），不经过
+// pluginCheckinRowOf —— 插件绑定时打开/刷新渠道页查询签到状态只读不领，
+// 用户报「MiniMax 0/2 未签、CodeArts 待签 1」永远不动（与 trae/workbuddy/
+// astudio/workbuddy-ai 不一致）。
+//
+// 修法：插件行优先（cachedChannel 惰性 thunk）；回 null（未绑定/插件无
+// 钩子/无账号）才落回原生只读 —— 非插件绑定行为逐字不变。
+describe("插件绑定的 minimax / codearts：概览走插件签到钩子", () => {
+  it("minimax 插件绑定 → 概览调 auth.checkin 并返回插件行（未签显示待签）", async () => {
+    const { panel, pluginCheckin, ctx } = await makeHost({ provider: "minimax" });
+    try {
+      const ov = await panel.checkinOverview();
+      const row = ov.channels.find((c) => c.provider === "minimax");
+      expect(row).toBeDefined();
+      expect(row).toMatchObject({
+        provider: "minimax",
+        supported: true,
+        accounts: 1,
+        countExact: true,
+        pending: 1,
+        checkedIn: 0,
+      });
+      // 走插件钩子（逐账号、claim=false），不是原生 minimaxSigninStatus 只读。
+      expect(pluginCheckin).toHaveBeenCalledWith("minimax", false, "user-1");
+      expect(pluginCheckin.mock.calls.filter((c) => c[0] === "minimax")).toHaveLength(1);
+    } finally {
+      ctx.db.close();
+    }
+  });
+
+  it("minimax 插件报 claimed / done → 计已签（claimed/done 计已签）", async () => {
+    for (const statusOutcome of ["claimed", "done"] as const) {
+      const { panel, ctx } = await makeHost({ provider: "minimax", statusOutcome });
+      try {
+        const ov = await panel.checkinOverview();
+        expect(ov.channels.find((c) => c.provider === "minimax")).toMatchObject({
+          checkedIn: 1,
+          pending: 0,
+          dailyCredit: 75,
+        });
+      } finally {
+        ctx.db.close();
+      }
+    }
+  });
+
+  it("codearts 插件绑定 → 概览调 auth.checkin 并返回插件行（待签 1）", async () => {
+    const { panel, pluginCheckin, ctx } = await makeHost({ provider: "codearts" });
+    try {
+      const ov = await panel.checkinOverview();
+      const row = ov.channels.find((c) => c.provider === "codearts");
+      expect(row).toBeDefined();
+      expect(row).toMatchObject({
+        provider: "codearts",
+        supported: true,
+        accounts: 1,
+        countExact: true,
+        pending: 1,
+        checkedIn: 0,
+      });
+      expect(pluginCheckin).toHaveBeenCalledWith("codearts", false, "user-1");
+      expect(pluginCheckin.mock.calls.filter((c) => c[0] === "codearts")).toHaveLength(1);
+    } finally {
+      ctx.db.close();
+    }
+  });
+
+  it("codearts 插件报 claimed → 计已签（今日积分进 dailyCredit）", async () => {
+    const { panel, ctx } = await makeHost({ provider: "codearts", statusOutcome: "claimed" });
+    try {
+      const ov = await panel.checkinOverview();
+      expect(ov.channels.find((c) => c.provider === "codearts")).toMatchObject({
+        checkedIn: 1,
+        pending: 0,
+        dailyCredit: 75,
+      });
+    } finally {
+      ctx.db.close();
+    }
+  });
+
+  it("minimax 未绑定（无 pluginChannelOf）→ 不调插件钩子，走原生只读", async () => {
+    // seedCredential=false：0 凭据 → 原生 minimax 分支 0 账号行，循环不进，不打上游（零网络）。
+    const { panel, pluginCheckin, ctx } = await makeHost({
+      provider: "minimax",
+      seedCredential: false,
+    });
+    ctx.pluginChannelOf = () => undefined;
+    try {
+      const ov = await panel.checkinOverview();
+      // 插件钩子一次都不调（未绑定 ⇒ pluginCheckinRowOf 直接回 null）。
+      expect(pluginCheckin).not.toHaveBeenCalled();
+      // 原生兜底行仍在（0 账号，与改动前逐字一致的行为）。
+      const row = ov.channels.find((c) => c.provider === "minimax");
+      expect(row).toMatchObject({ provider: "minimax", accounts: 0 });
+    } finally {
+      ctx.db.close();
+    }
+  });
+
+  it("codearts 未绑定 → 不调插件钩子，走原生只读（缺 AK/SK 如实报错）", async () => {
+    const { panel, pluginCheckin, ctx } = await makeHost({ provider: "codearts" });
+    ctx.pluginChannelOf = () => undefined;
+    try {
+      const ov = await panel.checkinOverview();
+      expect(pluginCheckin).not.toHaveBeenCalled();
+      const row = ov.channels.find((c) => c.provider === "codearts");
+      expect(row).toMatchObject({ provider: "codearts", accounts: 1, checkedIn: 0, pending: 0 });
+      // 原生 codeartsIdeCheckin 只在 AK/SK 齐全时才发；这里凭据 raw 为空 ⇒
+      // 如实报「缺少 accessKey/secretKey」，不打上游（零网络）。
+      expect(row?.error).toContain("缺少 accessKey/secretKey");
+    } finally {
+      ctx.db.close();
+    }
+  });
+
+  it("codearts 绑定但插件无 checkin 钩子 → 回落原生只读（能力缺失 ≠ 走插件）", async () => {
+    const { panel, pluginCheckin, ctx } = await makeHost({
+      provider: "codearts",
+      supported: false,
+    });
+    try {
+      const ov = await panel.checkinOverview();
+      // 插件被问过一次（supported:false），但行来自原生兜底。
+      expect(pluginCheckin).toHaveBeenCalledWith("codearts", false, "user-1");
+      const row = ov.channels.find((c) => c.provider === "codearts");
+      expect(row?.error).toContain("缺少 accessKey/secretKey");
+      expect(row?.supported).toBe(true);
     } finally {
       ctx.db.close();
     }
