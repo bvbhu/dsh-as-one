@@ -10,6 +10,7 @@
  */
 
 import type { CredentialVault } from "@as-one/core/src/config/credentials.js";
+import { displayNameOf } from "@as-one/core/src/config/credentials.js";
 import { existsSync } from "node:fs";
 import { providerDisplayName } from "@as-one/core/src/config/provider-labels.js";
 import { CHECKIN_PROVIDERS, checkinSupported } from "@as-one/core/src/connectors/checkin.js";
@@ -938,8 +939,13 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
       // 已不存在的账号(用户以为没删掉)。这里以 `vault.list` 的**当前真实凭据行**做
       // 交集;vault 读失败时 live 保持 null、退化为原行为 —— 宁可留旧行,也不把面板搞空。
       let live: Set<string> | null = null;
+      // raw 投影(username → raw):与 live 判定同一次 vault.list 取 —— 卡头按
+      // displayNameOf 现算显示名(2026-12-29 重命名),读失败时留空回落 username。
+      let rawByName: Map<string, unknown> | null = null;
       try {
-        live = new Set((await ctx.vault.list(pid)).map((c) => c.username));
+        const creds = await ctx.vault.list(pid);
+        live = new Set(creds.map((c) => c.username));
+        rawByName = new Map(creds.map((c) => [c.username, c.raw]));
       } catch {
         live = null;
       }
@@ -950,6 +956,10 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
         const snap = cached?.snapshot ?? null;
         out.push({
           label: username,
+          display_name:
+            rawByName !== null && rawByName.has(username)
+              ? displayNameOf(rawByName.get(username), username)
+              : null,
           left: snap?.remaining ?? null,
           // ⚠️ 探测失败时 remaining 也是 null —— 带上 error 让卡头能显示「为什么
           // 没数」（未采集 ≠ 登录失效，用户分不清这两个）。
@@ -1420,6 +1430,12 @@ export function dispatchPanel(panel: Panel, method: string, args: unknown[]): Pr
     case "getProviderPage":
       return panel.getProviderPage(String(a[0] ?? ""), a[1] === undefined ? undefined : Boolean(a[1]));
     case "getChannelAccounts": return panel.getChannelAccounts(String(a[0] ?? ""));
+    case "renameChannelAccount":
+      return panel.renameChannelAccount(
+        String(a[0] ?? ""),
+        String(a[1] ?? ""),
+        String(a[2] ?? ""),
+      );
     case "checkinStatus":
       // 第二参可选:给了就查那一个账号(逐账号概览用),没给走代表账号。
       return panel.checkinStatus(

@@ -42,6 +42,12 @@ export interface AccountRow {
   right?: AccountRowRight | AccountRowRight[] | null;
   /** 状态点:ok 绿 / bad 红 / off 灰。 */
   dot?: "ok" | "bad" | "off";
+  /**
+   * 行内重命名(2026-12-29 用户需求「渠道账号可重命名便于区分」)。
+   * 给了这一行才有「改名」入口;不给的行**逐字不变**(SenseNova 等其它页不受影响)。
+   * 入参是 trim 后的新显示名;空串 = 清除手动名。保存成功后由调用方重读账号列表。
+   */
+  onRename?: (next: string) => Promise<void> | void;
 }
 
 export interface AccountRowsProps {
@@ -50,6 +56,136 @@ export interface AccountRowsProps {
   emptyText?: string;
   /** 账号框下方的附加内容(如额度读取失败的原因);空态时也会渲染。 */
   footer?: React.ReactNode;
+}
+
+/** 单个账号框(2026-12-29 抽出:带 onRename 的行走内编辑态,各自持 state)。 */
+function AccountCard({
+  a,
+  footer,
+}: {
+  a: AccountRow;
+  footer?: React.ReactNode;
+}): React.JSX.Element {
+  // 行内重命名态(仅 onRename 存在的行):editing / 输入值 / 保存中 / 错误。
+  const [editing, setEditing] = React.useState(false);
+  const [value, setValue] = React.useState(a.label);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const rights = a.right == null ? [] : Array.isArray(a.right) ? a.right : [a.right];
+
+  /** 保存:trim 后与原名相同 = 没改,直接收起名(不打后端)。 */
+  async function save(): Promise<void> {
+    if (!a.onRename) return;
+    const next = value.trim();
+    if (next === a.label) {
+      setEditing(false);
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await a.onRename(next);
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="chan-card acct-card">
+      <div className="acct-row">
+        <div className="acct-row-left">
+          <span
+            className={a.dot && a.dot !== "off" ? `dot ${a.dot}` : "dot off"}
+            aria-hidden="true"
+          />
+          {a.onRename && editing ? (
+            <input
+              className="acct-rename-input"
+              value={value}
+              // 改名入口只在显示名≠username 时出现;预填当前显示名,清空=回落 username。
+              placeholder={a.label}
+              autoFocus
+              disabled={saving}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void save();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setEditing(false);
+                  setError(null);
+                }
+              }}
+            />
+          ) : (
+            <span className="acct-name">{a.label}</span>
+          )}
+          {a.note ? <span className="chan-sub">{a.note}</span> : null}
+          {a.onRename && !editing ? (
+            <button
+              type="button"
+              className="acct-rename-btn"
+              title="改显示名(不影响账号身份;清空=回落用户名)"
+              onClick={() => {
+                setValue(a.label);
+                setError(null);
+                setEditing(true);
+              }}
+            >
+              改名
+            </button>
+          ) : null}
+        </div>
+        <div className="acct-row-right">
+          {rights.map((r, i) => (
+            <React.Fragment key={`${r.key}-${i}`}>
+              <span className={r.tone ? `chan-badge ${r.tone}` : "chan-badge"}>
+                {r.key} <b>{r.value}</b>
+              </span>
+              {r.sub ? (
+                <span className={r.subPlain ? "chan-sub acct-inline" : "chan-badge"}>
+                  {r.sub}
+                </span>
+              ) : null}
+            </React.Fragment>
+          ))}
+          {a.onRename && editing ? (
+            <span className="acct-rename-actions">
+              <button
+                type="button"
+                className="act-btn"
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                {saving ? "保存中…" : "保存"}
+              </button>
+              <button
+                type="button"
+                className="act-btn"
+                disabled={saving}
+                onClick={() => {
+                  setEditing(false);
+                  setError(null);
+                }}
+              >
+                取消
+              </button>
+            </span>
+          ) : null}
+        </div>
+      </div>
+      {a.onRename && error ? (
+        <p className="chan-hint warn-line" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {footer}
+    </div>
+  );
 }
 
 /** 账号状态行(第一段):**一个账号一个框**。 */
@@ -70,38 +206,9 @@ export function AccountRows({
   }
   return (
     <div className="acct-cards">
-      {accounts.map((a) => {
-        const rights = a.right == null ? [] : Array.isArray(a.right) ? a.right : [a.right];
-        return (
-          <div className="chan-card acct-card" key={a.id}>
-            <div className="acct-row">
-              <div className="acct-row-left">
-                <span
-                  className={a.dot && a.dot !== "off" ? `dot ${a.dot}` : "dot off"}
-                  aria-hidden="true"
-                />
-                <span className="acct-name">{a.label}</span>
-                {a.note ? <span className="chan-sub">{a.note}</span> : null}
-              </div>
-              <div className="acct-row-right">
-                {rights.map((r, i) => (
-                  <React.Fragment key={`${r.key}-${i}`}>
-                    <span className={r.tone ? `chan-badge ${r.tone}` : "chan-badge"}>
-                      {r.key} <b>{r.value}</b>
-                    </span>
-                    {r.sub ? (
-                      <span className={r.subPlain ? "chan-sub acct-inline" : "chan-badge"}>
-                        {r.sub}
-                      </span>
-                    ) : null}
-                  </React.Fragment>
-                ))}
-              </div>
-            </div>
-            {footer}
-          </div>
-        );
-      })}
+      {accounts.map((a) => (
+        <AccountCard key={a.id} a={a} footer={footer} />
+      ))}
     </div>
   );
 }

@@ -70,6 +70,8 @@ import {
   expiresAtOf,
   needsRefresh,
   fingerprint,
+  displayNameOf,
+  manualDisplayNameOf,
 } from "@as-one/core/src/config/credentials.js";
 import type { Credential } from "@as-one/core/src/config/types.js";
 import { parseModelEntries } from "@as-one/core/src/gateway/model-catalog.js";
@@ -182,6 +184,11 @@ export interface ChannelsDomain {
     getQuota(): Promise<QuotaRead>;
     getProviderPage(provider: string, fresh?: boolean): Promise<ProviderPage>;
     getChannelAccounts(provider: string): Promise<ChannelAccount[]>;
+    /**
+     * 渠道账号重命名(2026-12-29 用户需求):显示名写 raw_json.display_name;
+     * 空串清除手动名;username/label 不动。
+     */
+    renameChannelAccount(provider: string, username: string, displayName: string): Promise<ApiResult>;
     /**
      * 单渠道签到状态。
      *
@@ -647,10 +654,15 @@ export function createChannelsDomain(
       const s = creds[i];
       const secret = await ctx.vault.secret(pid, s.username);
       const region = typeof s.raw?.region === "string" ? (s.raw.region as string) : null;
+      // 显示名(2026-12-29 重命名):手动 raw.display_name 优先,回落登录名/username。
+      // label 仍是 username(签到/额度缓存按它匹配 vault 行),语义不变。
+      const manual = manualDisplayNameOf(s.raw);
       out.push({
         index: i,
         // 左侧只写用户名(用户 2026-10-30 定案),完整键另存 —— 见 ChannelAccount 注释。
         label: s.username,
+        display_name: displayNameOf(s.raw, s.username),
+        renamed: manual !== null,
         credential_key: s.key,
         key_fp: fpOf(secret),
         region,

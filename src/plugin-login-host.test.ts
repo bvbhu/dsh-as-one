@@ -1734,3 +1734,72 @@ describe("pluginUsage：自动路径守「外部数据刷新时间」周期", ()
     expect(calls).toBe(1); // 缺省 5h：第二次调用仍回缓存
   });
 });
+
+// ── 登录名称读取（2026-12-29 用户需求「登录时也尝试读取可用名称」）─────────────
+//
+// persistSuccess 从 LoginSuccess.metadata 按优先级提取
+// nickname > name > displayName > userName > accountName，归一写 raw.nickname
+// （显示名解析 displayNameOf 拿它当默认显示名）；手动改名 raw.display_name
+// 不被登录覆盖（手动名优先级更高）。拿不到就回落 username，不伪造。
+describe("登录名称读取：metadata → raw.nickname（2026-12-29）", () => {
+  /** api 型登录钩子：authorize 直接成功，metadata 由用例给定。 */
+  function metaHooks(metadata: Record<string, unknown>): PluginBridgeHooks {
+    return {
+      auth: {
+        methods: [
+          {
+            type: "api",
+            label: "API Key",
+            prompts: [{ type: "password", key: "key", message: "输入 API Key" }],
+            authorize: async (inputs: Record<string, unknown>) => ({
+              type: "success",
+              key: String(inputs.key),
+              metadata,
+            }),
+          },
+        ],
+      },
+    } as unknown as PluginBridgeHooks;
+  }
+
+  it("metadata.nickname → raw.nickname（登录读到昵称就写）", async () => {
+    const f = makeFixture("demo", { hooks: metaHooks({ nickname: "小明" }) });
+    const res = await f.host.pluginLogin("demo", 0, { key: "sk-1" });
+    expect(res.ok).toBe(true);
+    const row = await f.vault.get("demo", "demo");
+    expect(row?.raw?.nickname).toBe("小明");
+  });
+
+  it("优先级 nickname > name > displayName > userName > accountName", async () => {
+    const f = makeFixture("demo", {
+      hooks: metaHooks({ name: "甲", displayName: "乙", userName: "丙", accountName: "丁" }),
+    });
+    await f.host.pluginLogin("demo", 0, { key: "sk-1" });
+    expect((await f.vault.get("demo", "demo"))?.raw?.nickname).toBe("甲");
+  });
+
+  it("不覆盖已有 raw.display_name（手动改名优先）；secret/refresh 既有语义不变", async () => {
+    const f = makeFixture("demo", { hooks: metaHooks({ nickname: "新昵称" }) });
+    // 已改名过的座位：display_name 是用户手动改的，重登不该冲掉。
+    await seedCredential(f.vault, {
+      provider: "demo", username: "demo", secret: "sk-old",
+      refreshSecret: "refresh-old", raw: { display_name: "我的手动名", region: "cn" },
+    });
+    const res = await f.host.pluginLogin("demo", 0, { key: "sk-new", __seat: "demo" });
+    expect(res.ok).toBe(true);
+    expect(res.session?.username).toBe("demo"); // 就地覆盖，不新建座位
+    const row = await f.vault.get("demo", "demo");
+    expect(row?.raw?.display_name).toBe("我的手动名"); // 手动名保住
+    expect(row?.raw?.nickname).toBe("新昵称"); // 登录读到的昵称照旧写入
+    expect(row?.secret).toBe("sk-new");
+    expect(row?.refreshSecret).toBe("refresh-old"); // 未给 refresh → 保留（既有语义）
+  });
+
+  it("metadata 无名称字段 → 不写 raw.nickname（不伪造），其余 metadata 照旧落 raw", async () => {
+    const f = makeFixture("demo", { hooks: metaHooks({ device_id: "dev-1" }) });
+    await f.host.pluginLogin("demo", 0, { key: "sk-1" });
+    const row = await f.vault.get("demo", "demo");
+    expect(row?.raw?.nickname).toBeUndefined();
+    expect(row?.raw?.device_id).toBe("dev-1");
+  });
+});

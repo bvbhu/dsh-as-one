@@ -1497,6 +1497,53 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
       await autoAdoptTrae(pid);
       return channelAccountsOf(pid);
     },
+    /**
+     * 渠道账号重命名(2026-12-29 用户需求「渠道账号可重命名便于区分」)。
+     *
+     * 显示名写 `credential.raw_json.display_name` —— **不改数据库 schema、不改
+     * username 主键**(username 仍用于 credential key、签到 account 参数、额度
+     * 缓存键、调度)。`displayName` trim 后:
+     * - 空串 = 清除手动名(删除 raw.display_name,显示回落登录名/username);
+     * - ≤40 字符,拒绝换行/控制字符(显示名要进单行 UI,控制字符会破坏版式)。
+     *
+     * 写入走 `vault.put`:只给 raw,**secret/refresh/expires 与其它 raw 键全部保留**
+     * (vault.put 的「给了才覆盖」语义)。账号不存在时如实回 ok:false。
+     */
+    async renameChannelAccount(
+      provider: string,
+      username: string,
+      displayName: string,
+    ): Promise<ApiResult> {
+      const pid = String(provider ?? "").trim();
+      const user = String(username ?? "").trim();
+      if (!pid || !user) return { ok: false, message: "provider 与 username 都不能为空" };
+      const name = String(displayName ?? "").trim();
+      if (name.length > 40) return { ok: false, message: "显示名最长 40 字符" };
+      // 换行/控制字符一律拒:显示名单行渲染,控制字符会破坏版式(也防日志注入)。
+      if (/[\u0000-\u001F\u007F]/.test(name)) {
+        return { ok: false, message: "显示名不能包含换行或控制字符" };
+      }
+      const existing = await ctx.vault.get(pid, user);
+      if (existing === null) {
+        return { ok: false, message: `账号不存在:${pid}/${user}` };
+      }
+      const raw: Record<string, unknown> = { ...existing.raw };
+      if (name === "") delete raw.display_name;
+      else raw.display_name = name;
+      await ctx.vault.put({ provider: pid, username: user, raw });
+      const accounts = await channelAccountsOf(pid);
+      const updated = accounts.find((a) => a.label === user) ?? null;
+      return {
+        ok: true,
+        provider: pid,
+        username: user,
+        display_name: name,
+        message: name === ""
+          ? `已清除 ${pid}/${user} 的手动显示名`
+          : `已重命名 ${pid}/${user} → ${name}`,
+        ...(updated ? { account: updated } : {}),
+      };
+    },
     async checkinStatus(_provider: string, _index?: number): Promise<ChannelCheckin> {
       const pid = String(_provider ?? "");
       const pdef = ctx.registry.getProvider(pid);

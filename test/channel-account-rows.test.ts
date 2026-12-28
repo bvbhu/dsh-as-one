@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import {
   EXPIRY_PLACEHOLDER,
   accountRowCreditsRight,
+  accountRowNameOf,
   fmtCreditsNumber,
   fmtExpiryMs,
   pickAccountRowRight,
@@ -95,5 +96,34 @@ describe("pickAccountRowRight：所有账号各摆自己的，回落只给第一
 
   it("既没有快照也没有 provider 徽章 → null（右侧留空，不编数字）", () => {
     expect(pickAccountRowRight({ credits: null, index: 0, providerBadges: [] })).toBeNull();
+  });
+});
+
+// ── 显示名 / 原 username 小字（2026-12-29 用户需求「渠道账号可重命名便于区分」）──
+//
+// accountRowNameOf：display_name 优先（后端 displayNameOf 现算），回落 label；
+// 改名过（renamed）把原 username 附进 note 便于辨认身份；region 照旧跟在后面。
+describe("accountRowNameOf：显示名优先，改名过附原 username", () => {
+  it("display_name 在场 → 用它作名字；renamed → note 带「原账号 <username>」", () => {
+    const r = accountRowNameOf({ label: "1118", displayName: "Trae 主力号", renamed: true, region: "cn" });
+    expect(r.name).toBe("Trae 主力号");
+    expect(r.note).toBe("原账号 1118 · cn");
+  });
+
+  it("display_name 缺失/空白 → 回落 label(username)；note 只有 region", () => {
+    expect(accountRowNameOf({ label: "trae", region: "cn" })).toEqual({ name: "trae", note: "cn" });
+    expect(accountRowNameOf({ label: "trae", displayName: "   ", region: null })).toEqual({
+      name: "trae",
+      note: null,
+    });
+  });
+
+  it("renamed 但显示名==username（手动改成同名）→ 不重复附原账号", () => {
+    const r = accountRowNameOf({ label: "trae", displayName: "trae", renamed: true });
+    expect(r.note).toBeNull();
+  });
+
+  it("无 region 无改名 → note 为 null（版式不留空小字）", () => {
+    expect(accountRowNameOf({ label: "1118" })).toEqual({ name: "1118", note: null });
   });
 });

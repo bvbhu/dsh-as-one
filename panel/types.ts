@@ -631,8 +631,21 @@ export interface ChannelAccount {
    * `label` 会让账号行左侧显示成「workbuddy/石英的石英块」,且拿它再拼
    * `credentialKey(pid, label)` 查额度缓存会得到 `workbuddy/workbuddy/...`(永远查不到)。
    * 用户定案:账号行左侧只写用户名。
+   *
+   * ⚠️ 2026-12-29:`label` 的语义**不变**(仍是 username)—— 有代码拿它匹配
+   * vault 行(签到逐账号、额度缓存键的外层拼接),重命名只改显示,不改身份。
    */
   label: string;
+  /**
+   * 显示名(2026-12-29 用户需求「渠道账号可重命名便于区分」)。
+   *
+   * 由 `displayNameOf(raw, username)` 现算:手动改名 `raw.display_name` >
+   * 登录读到的 `raw.nickname` > `raw.name/displayName/accountName` > `raw.email`
+   * > username。页面左侧用它显示;改名后重读账号列表即生效。
+   */
+  display_name: string;
+  /** 是否有手动改名(`raw.display_name` 存在且非空)—— 页面据此显示原 username 小字。 */
+  renamed: boolean;
   /** 完整凭据键 `"provider/username"`(查额度缓存/写库要它,显示不要它)。 */
   credential_key: string;
   key_fp: string | null;
@@ -817,6 +830,11 @@ export interface CheckinOverview {
 export interface ChannelOverviewAccount {
   /** 裸用户名(与 AccountRows 的 label 同口径)。 */
   label: string;
+  /**
+   * 显示名(2026-12-29 重命名):与渠道页账号行同口径的 `displayNameOf` 结果。
+   * 可选 —— 老前端/未改名时回落 label;改名后卡头下次读取即用新名。
+   */
+  display_name?: string | null;
   /** 剩余额度;null = 未采集(不是 0)。 */
   left: number | null;
   /**
@@ -1762,6 +1780,14 @@ export interface RendererApi {
   // 渠道页(Trae / WorkBuddy)
   getProviderPage(provider: string, fresh?: boolean): Promise<ProviderPage>;
   getChannelAccounts(provider: string): Promise<ChannelAccount[]>;
+  /**
+   * 渠道账号重命名(2026-12-29 用户需求「渠道账号可重命名便于区分」)。
+   *
+   * 显示名写 `credential.raw_json.display_name`(**不改 schema、不改 username 主键**);
+   * `displayName` 空串 = 清除手动名(回落登录名/username 显示)。≤40 字符,
+   * 拒绝换行/控制字符。`label`/username 一律不动 —— 签到、额度缓存、调度全按 username。
+   */
+  renameChannelAccount(provider: string, username: string, displayName: string): Promise<ApiResult>;
   checkinStatus(provider: string, index?: number): Promise<ChannelCheckin>;
   checkinClaim(provider: string, confirm: boolean, index?: number): Promise<ApiResult>;
   /** 全部渠道签到总览(总览页「每日签到」卡)。 */

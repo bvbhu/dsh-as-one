@@ -68,3 +68,29 @@ export function pickAccountRowRight(args: {
   if (args.index !== 0) return null;
   return args.providerBadges[0] ?? null;
 }
+
+/**
+ * 一行账号的左侧名字 + 小字（2026-12-29 用户需求「渠道账号可重命名便于区分」）。
+ *
+ * - 名字：后端 `displayNameOf` 现算的 `display_name`（手动改名 > 登录昵称 >
+ *   name/… > email > username）；缺失/空白回落 `label`（username）。
+ * - 小字：改名过（`renamed`，即显示名 ≠ username）时附「原账号 username」便于
+ *   辨认身份；region 照旧跟在后面（两者都给时用「 · 」连接）。
+ */
+export function accountRowNameOf(args: {
+  /** username（AccountRows 的稳定键与 label 语义不变）。 */
+  label: string;
+  /** 后端 ChannelAccount.display_name（displayNameOf 结果）。 */
+  displayName?: string | null;
+  /** 是否有手动改名（raw.display_name 存在）。 */
+  renamed?: boolean;
+  region?: string | null;
+}): { name: string; note: string | null } {
+  const display = args.displayName ?? null;
+  const name =
+    display !== null && display.trim() !== "" ? display : args.label;
+  const parts: string[] = [];
+  if (args.renamed === true && args.label !== name) parts.push(`原账号 ${args.label}`);
+  if (args.region) parts.push(args.region);
+  return { name, note: parts.length > 0 ? parts.join(" · ") : null };
+}

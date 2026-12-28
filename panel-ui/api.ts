@@ -425,6 +425,14 @@ export function createPanelApi(): PanelRendererApi {
     async getChannelAccounts(provider: string) {
       return call<ChannelAccount[]>("getChannelAccounts", provider);
     },
+    /**
+     * 渠道账号重命名（2026-12-29 用户需求）：显示名写 raw_json.display_name；
+     * displayName 空串 = 清除手动名。username/label 不动（身份与签到/额度/调度全按
+     * username 走）。≤40 字符，拒绝换行/控制字符。
+     */
+    async renameChannelAccount(provider: string, username: string, displayName: string) {
+      return call<ApiResult>("renameChannelAccount", provider, username, displayName);
+    },
     async checkinStatus(provider: string) {
       return call<ChannelCheckin>("checkinStatus", provider);
     },

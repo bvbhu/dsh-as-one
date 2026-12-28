@@ -46,6 +46,7 @@ import {
 } from "@as-one/core/src/plugin-protocol/login.js";
 import { NO_CATALOG_CAPABILITY } from "@as-one/core/src/plugin-protocol/login.js";
 import type { CredentialVault } from "@as-one/core/src/config/credentials.js";
+import { manualDisplayNameOf } from "@as-one/core/src/config/credentials.js";
 import { normalizeExpiresSeconds } from "@as-one/core/src/config/types.js";
 import { normalizeUsageWindows } from "@as-one/core/src/plugin-protocol/normalize.js";
 import { descriptorOf } from "@as-one/core/src/plugin-protocol/normalize.js";
@@ -622,6 +623,20 @@ export function createPluginLoginHost(deps: PluginLoginHostDeps): PluginLoginHos
     }
   };
 
+/**
+ * metadata 里按优先级取第一个非空字符串（登录名称读取，2026-12-29 用户需求
+ * 「登录时也尝试读取可用名称」）。键序 = 优先级：nickname > name > displayName >
+ * userName > accountName；取不到回空串（调用方据此跳过写入，显示名回落 username，
+ * 不伪造）。
+ */
+function firstNonEmptyString(meta: Record<string, unknown>, keys: string[]): string {
+  for (const k of keys) {
+    const v = meta[k];
+    if (typeof v === "string" && v.trim() !== "") return v.trim();
+  }
+  return "";
+}
+
   /**
    * 登录成功 → 凭据落库 + 密钥在场刷新（顺序照 adoptChannelAccount 2026-12-13 修复：
    * 先 syncRegistry 再 secretsFor 重探测，反了会读到空注册表）。
@@ -721,6 +736,24 @@ export function createPluginLoginHost(deps: PluginLoginHostDeps): PluginLoginHos
       explicitSeat ?? opGroupIdSeat ?? legacySeat ?? (loginOpGroupId !== undefined ? undefined : anonymousSeat);
     const username =
       seat !== undefined ? seat.username : accountKeyOf(providerId, result, existing).username;
+    // 登录名称读取（2026-12-29 用户需求「登录时也尝试读取可用名称」）：metadata 里
+    // 带 nickname / name / displayName / userName / accountName 时按优先级取第一个
+    // 非空，归一写入 raw.nickname —— 显示名解析（core 的 displayNameOf）拿它当
+    // 默认显示名。手动改名（raw.display_name）优先级更高：登录不写它，也不覆盖
+    // 已有的（下面把它从旧行救回来）。
+    const loginName = firstNonEmptyString((result.metadata ?? {}) as Record<string, unknown>, [
+      "nickname",
+      "name",
+      "displayName",
+      "userName",
+      "accountName",
+    ]);
+    // 被覆盖座位旧行里的手动显示名：登录 raw 整行换成登录结果时把它救回来 ——
+    // 其余 raw 键维持既有「整行覆盖」语义（死号结论标记等随重登清掉，task-20），
+    // 只有用户手动改的名不该被一次重登冲掉。vault 读失败按「没有旧名」处理，
+    // 不让一次读失败阻断登录。
+    const existingCred = await deps.vault.get(providerId, username).catch(() => null);
+    const keptDisplayName = existingCred ? manualDisplayNameOf(existingCred.raw) : null;
     // 先补建 provider 行（credential.provider 是外键）——否则首次登录必撞
     // FOREIGN KEY constraint failed。幂等，已存在不动。
     try {
@@ -760,6 +793,13 @@ export function createPluginLoginHost(deps: PluginLoginHostDeps): PluginLoginHos
             : typeof seat?.opGroupId === "string" && seat.opGroupId !== ""
               ? { opGroupId: seat.opGroupId }
               : {}),
+          // 登录名称（2026-12-29）：归一进 raw.nickname 供显示名解析（displayNameOf
+          // 优先级：display_name > nickname > name/displayName/accountName > email >
+          // username）。metadata 里已有 nickname 时这里写的是同一个值，无副作用。
+          ...(loginName !== "" ? { nickname: loginName } : {}),
+          // 手动显示名救回（放最后，确保不被 metadata 覆盖）：用户改的名不该被
+          // 一次重登冲掉；其余 raw 键维持「整行换成登录结果」的既有语义。
+          ...(keptDisplayName !== null ? { display_name: keptDisplayName } : {}),
         },
       });
     } catch (err) {

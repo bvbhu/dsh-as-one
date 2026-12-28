@@ -233,6 +233,49 @@ export function isExpiredCredentialRaw(rawJson: string | null | undefined): bool
 }
 
 /**
+ * 手动改名的显示名（2026-12-29 用户需求「渠道账号可重命名便于区分」）。
+ *
+ * 真源是 ``raw_json.display_name``（面板重命名写入；**不改数据库 schema**）。
+ * trim 后非空才返回；否则 ``null``（= 没有手动名，显示名解析回落登录名/username）。
+ */
+export function manualDisplayNameOf(raw: unknown): string | null {
+  const v = parseRaw(raw)["display_name"];
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : null;
+}
+
+/** 形如邮箱才认（``raw.email`` 只在它是邮箱时当显示名，避免把随便一个名字字段当真）。 */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * 渠道账号的显示名解析（2026-12-29 用户需求「渠道账号可重命名便于区分」）。
+ *
+ * 真源是 ``credential.raw_json``（**不改数据库 schema**，不碰 username 主键 ——
+ * username 仍用于 credential key、签到 account 参数、额度缓存键、调度）。
+ * 优先级：
+ *   1. ``raw.display_name`` —— 手动改名（面板 renameChannelAccount 写入）；
+ *   2. ``raw.nickname`` —— 登录时从上游/登录结果读到的昵称（persistSuccess 写入）；
+ *   3. ``raw.name`` / ``raw.displayName`` / ``raw.accountName``；
+ *   4. ``raw.email``（仅形如邮箱时用）；
+ *   5. 兜底 ``username``（拿不到就回落，**不伪造**）。
+ *
+ * ``raw_json`` 在库里是 JSON 字符串也可能已是对象（`parseRaw` 两种都吃）。
+ */
+export function displayNameOf(raw: unknown, username: string): string {
+  const obj = parseRaw(raw);
+  const manual = manualDisplayNameOf(raw);
+  if (manual !== null) return manual;
+  const nickname = obj["nickname"];
+  if (typeof nickname === "string" && nickname.trim() !== "") return nickname.trim();
+  for (const key of ["name", "displayName", "accountName"]) {
+    const v = obj[key];
+    if (typeof v === "string" && v.trim() !== "") return v.trim();
+  }
+  const email = obj["email"];
+  if (typeof email === "string" && EMAIL_RE.test(email.trim())) return email.trim();
+  return username;
+}
+
+/**
  * 令牌到期时刻(epoch 秒),``null`` = 未知。
  *
  * 镜像 ``expires_epoch_seconds``:

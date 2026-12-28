@@ -484,7 +484,12 @@ describe("插件渠道额度能力（2026-12-23 修 workbuddy-ai「未采集」�
         chMaybeFetchQuota,
         accountsWithKey: vi.fn(async () => [{ hasKey: true, username: "workbuddy-ai" }]),
         channelAccountsOf: vi.fn(async () => [
-          { label: "workbuddy-ai", credential_key: "workbuddy-ai/workbuddy-ai" },
+          {
+            label: "workbuddy-ai",
+            display_name: "workbuddy-ai",
+            renamed: false,
+            credential_key: "workbuddy-ai/workbuddy-ai",
+          },
         ]),
         mergedChannelModels: vi.fn(() => []),
         getClientPathsImpl: vi.fn(async () => ({ channels: [] })),

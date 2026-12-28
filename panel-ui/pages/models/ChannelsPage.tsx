@@ -126,7 +126,9 @@ function BalanceSummary({ card }: { card: ChannelOverviewCard | undefined }): Re
               : undefined
           }
         >
-          <b>{a.label}</b>{" "}
+          {/* 显示名(2026-12-29 重命名):display_name 优先,回落 label(username);
+              key 仍用 label —— username 才是稳定身份。 */}
+          <b>{a.display_name || a.label}</b>{" "}
           {(() => {
             // 2026-12-23 用户定案「未计算时显示 '-' 即可」+「sensenova 未开启登录时，
             // 也显示 -」；**错误优先**（2026-12-16 定案）仍由纯函数保证。

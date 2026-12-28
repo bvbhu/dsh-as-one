@@ -62,7 +62,7 @@ import type { AccountRow, AccountRowRight } from "../../components/AccountRows";
 import PluginAccountAccess from "../../components/PluginAccountAccess";
 import { ProviderRetryCooldown } from "../../components/ProviderRetryCooldown";
 import { usageBadgeOf, usageErrorText } from "../../components/plugin-usage-view";
-import { pickAccountRowRight } from "./channel-account-rows";
+import { pickAccountRowRight, accountRowNameOf } from "./channel-account-rows";
 import type { PluginUsageResult } from "../../api";
 
 export interface ChannelPageProps {
@@ -290,18 +290,40 @@ export default function ChannelPage({ provider }: ChannelPageProps): React.JSX.E
     const pluginBadges: AccountRowRight[] = isPlugin
       ? (pluginUsage?.windows ?? []).map(usageBadgeOf)
       : [];
-    return list.map((a, i) => ({
-      id: a.label,
-      label: a.label,
-      note: a.region,
-      dot: "ok" as const,
-      right: pickAccountRowRight({
-        credits: a.credits ?? null,
-        index: i,
-        providerBadges: pluginBadges,
-      }),
-    }));
+    return list.map((a, i) => {
+      // 显示名(2026-12-29 重命名):display_name 优先,回落 username;
+      // 改名过把原 username 附进 note 便于辨认。
+      const { name, note } = accountRowNameOf({
+        label: a.label,
+        displayName: a.display_name,
+        renamed: a.renamed,
+        region: a.region,
+      });
+      return {
+        id: a.label,
+        label: name,
+        note,
+        dot: "ok" as const,
+        right: pickAccountRowRight({
+          credits: a.credits ?? null,
+          index: i,
+          providerBadges: pluginBadges,
+        }),
+      };
+    });
   }, [page, isPlugin, pluginUsage]);
+
+  /** 行内重命名（2026-12-29 用户需求「渠道账号可重命名便于区分」）。
+   *
+   * 写 raw_json.display_name（空串 = 清除手动名）;username/label 不动 ——
+   * 签到、额度缓存、调度全按 username 走。成功后重读账号列表;渠道页卡头
+   * (channelOverview) 同源 vault,下次读取即用新名。
+   */
+  async function renameAccount(username: string, displayName: string): Promise<void> {
+    const r = await rendererApi.renameChannelAccount(provider, username, displayName);
+    if (!r.ok) throw new Error(r.message ?? "重命名失败");
+    await load();
+  }
 
   /** 插件额度区的错误/失效原因(null = 没有要显示的原因)。 */
   const usageError = React.useMemo(
@@ -485,7 +507,13 @@ export default function ChannelPage({ provider }: ChannelPageProps): React.JSX.E
           第二轮定案),这里不再摆刷新条。框内右侧「剩余积分 / 最近到期」;
           说明性信息一律不写。 */}
       <AccountRows
-        accounts={accountRows}
+        // 行内重命名(2026-12-29):只给渠道页账号行接 onRename —— row.id 即
+        // username(后端 label 恒为 username),改名后 renameAccount 里 load()
+        // 重读账号列表。其它页(SenseNova 等)不传,行为逐字不变。
+        accounts={accountRows.map((row) => ({
+          ...row,
+          onRename: (next: string) => renameAccount(row.id, next),
+        }))}
         emptyText={signedIn ? "暂无账号" : "未接入账号"}
         footer={
           creditsError || usageError ? (

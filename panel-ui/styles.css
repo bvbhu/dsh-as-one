@@ -4027,6 +4027,33 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 }
 .acct-row-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .acct-row-right .chan-badge b { font-variant-numeric: tabular-nums; font-weight: 600; }
+/* 行内重命名(2026-12-29 用户需求「渠道账号可重命名便于区分」):小号按钮 +
+   单行输入,宽度受限时截断,不撑破账号行。 */
+.acct-rename-btn {
+  flex: none;
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.acct-rename-btn:hover { background: var(--surface-deep); }
+.acct-rename-input {
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 8em;
+  max-width: 24em;
+  flex: 0 1 auto;
+  padding: 2px 6px;
+  border: 1px solid var(--dsw-alias-button-info, #2c5d8f);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.acct-rename-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.acct-rename-actions .act-btn { font-size: 12px; padding: 2px 8px; }
 /* 2026-11-08 SenseNova 一行文本规格:徽章之间的「重置 12:45」是纯文本,
    不套徽章底色;nowrap 保证「重置 + 时间」不会被拆成两行。 */
 .acct-inline { white-space: nowrap; }

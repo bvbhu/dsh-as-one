@@ -23,9 +23,11 @@ import {
   CredentialConfigError,
   CredentialVault,
   CredentialError,
+  displayNameOf,
   expiresAtOf,
   fingerprint,
   isExpiredCredentialRaw,
+  manualDisplayNameOf,
   MemoryCredentialBackend,
   FileCredentialBackend,
   needsRefresh,
@@ -683,5 +685,51 @@ describe("raw_json 形态兼容", () => {
     const cred = await vault.get("sensenova", "u");
     expect(cred?.refreshSecret).toBe("pw");
     expect(cred?.raw?.console_jwt).toBe("eyJ");
+  });
+});
+
+// ===========================================================================
+// 显示名解析 displayNameOf(2026-12-29 用户需求「渠道账号可重命名便于区分」)
+// ===========================================================================
+
+describe("显示名解析 displayNameOf / manualDisplayNameOf", () => {
+  it("manualDisplayNameOf:trim 后非空才算手动名;空串/空白/缺失 → null", () => {
+    expect(manualDisplayNameOf({ display_name: "  我的号  " })).toBe("我的号");
+    expect(manualDisplayNameOf({ display_name: "   " })).toBeNull();
+    expect(manualDisplayNameOf({ display_name: "" })).toBeNull();
+    expect(manualDisplayNameOf({ display_name: 123 })).toBeNull();
+    expect(manualDisplayNameOf({})).toBeNull();
+    expect(manualDisplayNameOf(undefined)).toBeNull();
+  });
+
+  it("优先级:display_name > nickname > name > displayName > accountName > email > username", () => {
+    expect(displayNameOf({ display_name: "手动", nickname: "nick", email: "a@b.c" }, "u1")).toBe("手动");
+    expect(displayNameOf({ nickname: "nick", name: "nm", email: "a@b.c" }, "u1")).toBe("nick");
+    expect(displayNameOf({ name: "nm", displayName: "dn", accountName: "an" }, "u1")).toBe("nm");
+    expect(displayNameOf({ displayName: "dn", accountName: "an" }, "u1")).toBe("dn");
+    expect(displayNameOf({ accountName: "an" }, "u1")).toBe("an");
+    expect(displayNameOf({ email: "a@b.c" }, "u1")).toBe("a@b.c");
+    expect(displayNameOf({}, "user-1118")).toBe("user-1118");
+    expect(displayNameOf(undefined, "trae")).toBe("trae");
+  });
+
+  it("trim:各级值都 trim 后使用", () => {
+    expect(displayNameOf({ display_name: "  x  " }, "u")).toBe("x");
+    expect(displayNameOf({ nickname: "  nick  " }, "u")).toBe("nick");
+  });
+
+  it("email 仅形如邮箱时才当显示名(普通字符串不冒充)", () => {
+    expect(displayNameOf({ email: "not-an-email" }, "u")).toBe("u");
+    expect(displayNameOf({ email: "a@b" }, "u")).toBe("u"); // 缺顶级域不算
+    expect(displayNameOf({ email: " a@b.co " }, "u")).toBe("a@b.co");
+  });
+
+  it("raw_json 是 JSON 字符串(库里的落盘形态)时同样解析", () => {
+    expect(displayNameOf(JSON.stringify({ nickname: "字符串形态" }), "u")).toBe("字符串形态");
+    expect(displayNameOf("{坏 JSON", "u")).toBe("u");
+  });
+
+  it("nickname 优先级高于 name/email(登录读到的昵称胜过其它字段)", () => {
+    expect(displayNameOf({ nickname: "nick", name: "nm", email: "a@b.co" }, "u")).toBe("nick");
   });
 });

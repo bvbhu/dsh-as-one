@@ -62,6 +62,9 @@ export const PANEL_METHODS = [
   "getQuota",
   "getProviderPage",
   "getChannelAccounts",
+  // 渠道账号重命名（2026-12-29 用户需求）：显示名写 raw_json.display_name；
+  // 面板方法集合新增 1 个（已向用户说明的最小方案）。
+  "renameChannelAccount",
   "checkinStatus",
   "checkinClaim",
   "checkinOverview",
@@ -150,6 +153,12 @@ const LEGACY_ARGS: Record<string, (body: Record<string, unknown>) => unknown[]> 
   getQuota: (b) => [String(b.provider ?? "")],
   getProviderPage: (b) => [String(b.provider ?? "")],
   getChannelAccounts: (b) => [String(b.provider ?? "")],
+  // 新客户端直接发 args 数组；旧对象式 body 兜底（驼峰/下划线两种键名都认）。
+  renameChannelAccount: (b) => [
+    String(b.provider ?? ""),
+    String(b.username ?? ""),
+    String(b.displayName ?? b.display_name ?? ""),
+  ],
   syncChannel: (b) => [String(b.provider ?? ""), Boolean(b.force)],
   syncChannelQuota: (b) => [String(b.provider ?? ""), Boolean(b.force)],
   syncChannelCatalog: (b) => [String(b.provider ?? ""), Boolean(b.force)],
