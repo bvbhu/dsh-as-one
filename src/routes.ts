@@ -30,6 +30,7 @@ import {
 import { UpstreamError } from "@as-one/core/src/gateway/types.js";
 import type { RequestDoneInfo } from "@as-one/core/src/gateway/types.js";
 import { sessionIdOf } from "@as-one/core/src/gateway/session.js";
+import { cacheReadTokensOf } from "@as-one/core/src/connectors/stream-aggregate.js";
 import {
   cacheRoutingKeyOf,
   classifyRequestFields,
@@ -70,16 +71,16 @@ export interface GatewayRouteOptions {
 }
 
 /** 上游 usage → 统计三键(prompt / cached / completion)。 */
-function usageOf(usage: Record<string, unknown> | undefined): RequestDoneInfo["usage"] {
+export function usageOf(usage: Record<string, unknown> | undefined): RequestDoneInfo["usage"] {
   if (!usage) return null;
-  const details = (usage.prompt_tokens_details ?? {}) as Record<string, unknown>;
   const num = (v: unknown): number => {
     const n = typeof v === "number" ? v : Number(v);
     return Number.isFinite(n) ? n : 0;
   };
   return {
     prompt_tokens: num(usage.prompt_tokens),
-    cached_tokens: num(details.cached_tokens),
+    // 2026-12-28：与 gateway-upstream 账本同口径，兼容顶层 Anthropic/DeepSeek 字段。
+    cached_tokens: cacheReadTokensOf(usage),
     completion_tokens: num(usage.completion_tokens),
   };
 }
