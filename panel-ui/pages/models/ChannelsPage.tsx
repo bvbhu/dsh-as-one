@@ -43,15 +43,9 @@
 import React from "react";
 import { channelBalanceTextOf } from "./channel-card-error-label.js";
 import { rendererApi } from "../../api";
-import type { ChannelOverview, ChannelOverviewCard, CheckinChannelStatus, CheckinOverview } from "../../api";
-import {
-  checkinChipText,
-  checkinSignedText,
-  formatCheckinCredit,
-} from "@as-one/panel/src/checkin-chip-format.js";
+import type { ChannelOverview, ChannelOverviewCard } from "../../api";
 import ChannelPage from "./ChannelPage";
 import { isChannelCardVisible } from "./channel-card-visibility";
-import { checkinChipProvidersOf } from "./channel-checkin-chips";
 /* 2026-11-15 起所有渠道统一走 ChannelPage（无独立子页）。 */
 import SenseNovaPage from "./SenseNovaPage";
 
@@ -74,14 +68,6 @@ const CARDS = [
  * 判据就是「不在原生清单里」。
  */
 const NATIVE_PROVIDER_IDS = new Set<string>(CARDS.map((c) => c.provider));
-
-// ⚠️ 2026-12-23 渠道页缺陷①：顶部签到 chip **不再用本地渠道集合硬筛** ——
-// 遍历 `allCards`（原生 + 插件），由后端 `checkin` 概览数据驱动
-//（`checkinById.get(provider) !== undefined` 才出）：插件渠道的 id 运行期才知道，
-// 硬编码集合必然漏（workbuddy-ai 就是这么丢的）。SenseNova 无签到概念 ⇒ 后端概览
-// 不给它出行，自然不摆 chip。历史定案（SenseNova 排除、workbuddy/codearts/astudio
-// 曾漏配）都体现在后端 `CHECKIN_PROVIDERS` 与概览里，前端只跟数据走。
-
 
 /**
  * epoch 毫秒 → 卡头用的**紧凑**到期时间(2026-11-07 用户定案)。
@@ -110,55 +96,6 @@ function fmtExpiry(ms: number | null): string {
   const within24h = ms - Date.now() <= 24 * 3600 * 1000 && ms >= Date.now();
   return within24h ? `${hh}:${mi}` : `${mm}-${dd}`;
 }
-
-/**
- * 签到 chip 的文案与色调。
- *
- * ⚠️ 加载态(2026-11-07 用户定案):`c === undefined` 只代表「还没取到」,
- * 显示「不支持签到」是误导(它可能只是慢)。只有后端明确 supported=false
- * (如未配置渠道)才说「不支持」。
- *
- * ⚠️ **0 账号 ≠ 签到未知**(2026-11-09):渠道支持签到、但一个凭据都没有时,
- * `checkedIn`/`pending` 恒为 null —— 旧逻辑会显示「签到未知」,看起来像
- * 「网关查不出来」。实际上答案是确定的:**没有账号可签**。所以这里先判
- * `accounts === 0`,给出「无账号」并带上后端 reason(如「该渠道没有带令牌
- * 的凭据」),用户一眼就知道该去导入账号而不是等它自己好。
- */
-function checkinChip(
-  c: CheckinChannelStatus | undefined,
-  loading = false,
-): { text: string; tone: "ok" | "warn" | "na" } {
-  if (!c) return { text: loading ? "…" : "签到未知", tone: "na" };
-  if (!c.supported) return { text: "不支持签到", tone: "na" };
-  if (c.error) return { text: "签到查询失败", tone: "warn" };
-  // 支持签到但没有账号:这是**确定状态**,不是「查不到」。
-  if (c.accounts === 0) return { text: "无账号", tone: "na" };
-  if (c.checkedIn === null || c.pending === null) return { text: "签到未知", tone: "na" };
-  // ⚠️ **部分已签要把已签数说出来**(2026-11-09 用户报「trae 还是没有显示两个账号」):
-  // 以前 `pending > 0` 只给「待签 N」,把已签的那几个和积分全丢了 ——
-  // 2 个账号「1 个已签 1 个未签」显示成「待签 1」,看起来像「一个都没签」。
-  //
-  // ⚠️ 文案要**短**(同日第二版):`已签 1/2(待签 1)` 在 chip 里会折行,
-  // 改成 `1/2 已签` —— 比例在前、状态在后,短一半且信息不减。
-  if (c.pending > 0) {
-    if (c.countExact && c.accounts > 1) {
-      const points = formatCheckinCredit(c);
-      // 状态词与总览卡共用一份:`0/2 未签`,不是「0/2 已签」。
-      return { text: `${checkinSignedText(c)}${points}`, tone: "warn" };
-    }
-    // ⚠️ **countExact=false 且有账号签上 → 仍报「已签」**(2026-11-11 用户报
-    // 「trae 点击签到后仍显示未签」):trae 不报分母,但 `checkedIn>0` 说明这个
-    // 渠道今天**确实领到了**;显示「待签 N」等于把已签的事实抹掉。
-    if (c.checkedIn > 0) {
-      return { text: checkinChipText(c), tone: "ok" };
-    }
-    return { text: `待签 ${c.pending}`, tone: "warn" };
-  }
-  // 「已签」这一态的拼装走共享纯函数(panel 包,有单测):多账号时显示
-  // `今日 400×2` 而不是笼统合计 `800`(2026-11-07 用户定案)。
-  return { text: checkinChipText(c), tone: "ok" };
-}
-
 
 /** 卡头右侧的余额摘要(常显;没读数显示 `-`,有错误优先显示错误短标签)。 */
 function BalanceSummary({ card }: { card: ChannelOverviewCard | undefined }): React.JSX.Element {
@@ -257,9 +194,6 @@ function SensenovaLoginToggle({
 
 export default function ChannelsPage(): React.JSX.Element {
   const [ov, setOv] = React.useState<ChannelOverview | null>(null);
-  const [checkin, setCheckin] = React.useState<CheckinOverview | null>(null);
-  /** 签到状态是否在取:加载中的 chip 显示「…」而不是「不支持签到」。 */
-  const [checkinLoading, setCheckinLoading] = React.useState(true);
   const [openId, setOpenId] = React.useState<string>("");
   const [busy, setBusy] = React.useState(false);
   /** 「全部刷新」在跑(只刷积分余额,不碰目录/签到)。 */
@@ -281,14 +215,23 @@ export default function ChannelsPage(): React.JSX.Element {
     }
   }, []);
 
+  /**
+   * 挂载时读一次签到概览 —— ⚠️ 2026-12-29 用户定案:这一读**不只是展示**,
+   * 后端对插件绑定渠道会在查询签到状态时自动签到(magpie auth.checkin
+   * 未签即领),它就是自动签到钩子的触发点,**不能删**。
+   * 顶部签到 chips 已整行移除(自动签到后看到时都是已签,状态栏是噪音),
+   * 但**失败不能静默**:概览里某渠道带 error 时,把失败原因写进 note 展示;
+   * 成功/已签不显示任何噪音。
+   */
   const loadCheckin = React.useCallback(async () => {
-    setCheckinLoading(true);
     try {
-      setCheckin(await rendererApi.checkinOverview());
+      const ov = await rendererApi.checkinOverview();
+      const errs = (ov.channels ?? [])
+        .filter((c) => c.error)
+        .map((c) => `${c.label}: ${c.error}`);
+      if (errs.length > 0) setNote(errs.join("; "));
     } catch {
-      /* 同上 */
-    } finally {
-      setCheckinLoading(false);
+      /* 概览整体读不到:不冒充成功,也不在这里报错(内嵌页自己会显示错误) */
     }
   }, []);
 
@@ -309,9 +252,9 @@ export default function ChannelsPage(): React.JSX.Element {
     // ⚠️ 2026-11-08 定案:**进入页面只刷积分余额**(且受装配层冷却约束 force=false),
     // 不拉模型目录、不签到 —— 目录在内嵌页的「刷新模型列表」按钮上,
     // 签到在「全部签到」按钮上。
-    // ⚠️ 签到**状态**这里仍然读一次 checkinOverview:这是**查询**、不是签到动作,
-    // 真正的签到只在用户点「全部签到」时发生。后端 checkin-cache 按渠道按天缓存,
-    // 成功结果缓存到周期结束 —— 首次打开打一轮上游,当天再开就是 0 次。
+    // ⚠️ 签到**概览**这里仍然读一次 checkinOverview(2026-12-29 定案):它不只是
+    // 状态展示,更是插件绑定渠道的**自动签到触发点**(后端查询即领取,未签即领)。
+    // 后端 checkin-cache 按渠道按天缓存 —— 首次打开打一轮上游,当天再开就是 0 次。
     void loadHead();
     void loadCheckin();
     void loadLoginToggle();
@@ -368,8 +311,9 @@ export default function ChannelsPage(): React.JSX.Element {
     setNote("");
     try {
       const r = await rendererApi.checkinAll(true);
+      // ⚠️ 失败必须完整(渠道名 + 原因)由后端 message 保证;全部成功时 message
+      // 为空 —— 成功不写信息,不制造噪音。
       setNote(r.message);
-      if (r.channels?.length) setCheckin({ channels: r.channels });
       await loadHead();
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
@@ -430,10 +374,6 @@ export default function ChannelsPage(): React.JSX.Element {
     [loadHead],
   );
 
-  const checkinById = React.useMemo(
-    () => new Map((checkin?.channels ?? []).map((c) => [c.provider, c])),
-    [checkin],
-  );
   const cardById = React.useMemo(
     () => new Map((ov?.cards ?? []).map((c) => [c.provider, c])),
     [ov],
@@ -482,23 +422,10 @@ export default function ChannelsPage(): React.JSX.Element {
 
   return (
     <section className="channels-page">
+      {/* ⚠️ 2026-12-29 用户定案:顶部签到 chips 整行移除 —— 自动签到接上后,
+          打开渠道页看到时都是「已签」,状态栏只剩噪音。**保留**「全部刷新」
+          「全部签到」两个动作;签到概览仍在挂载时读(自动签到触发点 + 失败进 note)。 */}
       <div className="channels-checkin">
-        <div className="channels-checkin-chips">
-          {checkinChipProvidersOf(allCards, checkinById, checkinLoading).map((provider) => {
-              const status = checkinById.get(provider);
-              const chip = checkinChip(status, checkinLoading);
-              return (
-                <span
-                  key={provider}
-                  className={`chx-chip is-${chip.tone}`}
-                  title={`${status?.label ?? provider} 今日签到`}
-                >
-                  {/* chip 文案一律用后端 label —— 插件渠道的 id 运行期才知道。 */}
-                  {status?.label ?? provider} {chip.text}
-                </span>
-              );
-            })}
-        </div>
         <div className="channels-checkin-actions">
           {/* 「全部刷新」= 只刷积分余额(不拉目录、不签到)。**常显**,不依赖内嵌页
               是否展开 —— 以前它由内嵌页登记到子标题行,收起卡片就没了。 */}
