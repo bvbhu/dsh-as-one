@@ -224,6 +224,17 @@ describe("anthropicUsageFrom：input_tokens 不含缓存", () => {
     ).toEqual({ input_tokens: 6, output_tokens: 2, cache_read_input_tokens: 4 });
   });
 
+  it("显式 cache_read_input_tokens:0 不压过嵌套 details 的有效值(2026-12-28 回归)", () => {
+    expect(
+      anthropicUsageFrom({
+        prompt_tokens: 776,
+        completion_tokens: 5,
+        cache_read_input_tokens: 0,
+        prompt_tokens_details: { cached_tokens: 768 },
+      }),
+    ).toEqual({ input_tokens: 8, output_tokens: 5, cache_read_input_tokens: 768 });
+  });
+
   it("没有缓存信息时原样给 prompt_tokens；usage 缺失全 0（不捏造缓存字段）", () => {
     expect(anthropicUsageFrom({ prompt_tokens: 10, completion_tokens: 2 })).toEqual({
       input_tokens: 10,

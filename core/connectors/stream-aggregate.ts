@@ -29,6 +29,86 @@ import type {
  * _normalize_usage_ints(trae.py L581-594)
  * ------------------------------------------------------------------ */
 
+/**
+ * 缓存读候选字段(按优先级从高到低)。
+ *
+ * ⚠️ 各家字段名不统一(2026-12-28 用户报 trae/workbuddy 缓存用量恒 0):
+ * | 风格 | 字段 |
+ * |---|---|
+ * | Anthropic | `cache_read_input_tokens` |
+ * | OpenAI 嵌套 | `prompt_tokens_details.cached_tokens` |
+ * | OpenAI 顶层 | `cached_tokens` |
+ * | DeepSeek | `prompt_cache_hit_tokens` |
+ * | 其它 | `cache_read_tokens` / `cache_hit_tokens` |
+ *
+ * 显式 0 **不算命中**:workbuddy 实测同报 `cache_read_input_tokens: 0`
+ * 与 `prompt_tokens_details.cached_tokens: 768`,只认第一个命名字段会把
+ * 768 压成 0。所以「有限数值且非 0」才算命中,0 与缺失都让位给下一候选。
+ */
+const CACHE_READ_KEYS = [
+  "cache_read_input_tokens",
+  "cached_tokens",
+  "prompt_cache_hit_tokens",
+  "cache_read_tokens",
+  "cache_hit_tokens",
+] as const;
+
+/** 缓存写候选字段(Anthropic `cache_creation_input_tokens` 为主,别名兜底)。 */
+const CACHE_WRITE_KEYS = [
+  "cache_creation_input_tokens",
+  "cache_write_tokens",
+  "prompt_cache_miss_tokens",
+] as const;
+
+/** 嵌套 details 里的候选(与顶层同名字段一起试)。 */
+const NESTED_CACHE_READ_KEYS = ["cached_tokens", "cache_read_input_tokens"] as const;
+
+/** 取第一个「有限数值且非 0」的候选;0 与缺失都算没有。 */
+function firstPositive(
+  source: Record<string, unknown>,
+  keys: readonly string[],
+  nested: Record<string, unknown> | null,
+): number | null {
+  for (const k of keys) {
+    const v = source[k];
+    if (typeof v === "number" && Number.isFinite(v) && v !== 0) return Math.trunc(v);
+  }
+  if (nested !== null) {
+    for (const k of NESTED_CACHE_READ_KEYS) {
+      const v = nested[k];
+      if (typeof v === "number" && Number.isFinite(v) && v !== 0) return Math.trunc(v);
+    }
+  }
+  return null;
+}
+
+/**
+ * usage 里的**有效缓存读**(全部候选都没有 → 0;不伪造)。
+ *
+ * 显式 Anthropic 字段 >0 时优先(那正是读写分列的口径,回落 details 会造成
+ * 读写双计);显式 0/缺省时回落嵌套 details 与各别名 —— 与
+ * `trae-wire.ts` 的 `toOpenAIUsage` 同一套字段名/口径。
+ */
+export function cacheReadTokensOf(usage: unknown): number {
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return 0;
+  const source = usage as Record<string, unknown>;
+  const nested =
+    source.prompt_tokens_details !== null && typeof source.prompt_tokens_details === "object"
+      ? (source.prompt_tokens_details as Record<string, unknown>)
+      : null;
+  return firstPositive(source, CACHE_READ_KEYS, nested) ?? 0;
+}
+
+/** usage 里的**有效缓存写**(没有 → 0;不伪造)。 */
+export function cacheWriteTokensOf(usage: unknown): number {
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return 0;
+  for (const k of CACHE_WRITE_KEYS) {
+    const v = (usage as Record<string, unknown>)[k];
+    if (typeof v === "number" && Number.isFinite(v) && v !== 0) return Math.trunc(v);
+  }
+  return 0;
+}
+
 /** 把上游 usage 里的数值规范化成 OpenAI 整数形状。 */
 export function normalizeUsageInts(usage: Record<string, unknown> | null | undefined): ChatUsage {
   const prompt = toIntOrZero(usage?.prompt_tokens);
@@ -51,9 +131,29 @@ export function normalizeUsageInts(usage: Record<string, unknown> | null | undef
   if (isMapping(completionDetails) && Object.keys(completionDetails).length > 0) {
     out.completion_tokens_details = normalizeDetails(completionDetails);
   }
+  /**
+   * 缓存字段(2026-12-28):trae 插件输出顶层 Anthropic 字段、workbuddy 实测
+   * 同报顶层 0 与嵌套 768 —— 只搬 details 会丢,只认顶层会压 0。
+   * 统一按 {@link cacheReadTokensOf} / {@link cacheWriteTokensOf} 取有效值:
+   * 顶层 M1 两格原样保留(anthropic 方言下游要读),再归一化落进
+   * `prompt_tokens_details`,让只认 OpenAI 口径的下游(账本/请求日志)也拿得到。
+   */
+  const cacheRead = cacheReadTokensOf(usage);
+  const cacheWrite = cacheWriteTokensOf(usage);
+  if (typeof usage?.cache_read_input_tokens === "number" && Number.isFinite(usage.cache_read_input_tokens)) {
+    out.cache_read_input_tokens = Math.trunc(usage.cache_read_input_tokens);
+  }
+  if (typeof usage?.cache_creation_input_tokens === "number" && Number.isFinite(usage.cache_creation_input_tokens)) {
+    out.cache_creation_input_tokens = Math.trunc(usage.cache_creation_input_tokens);
+  }
   const promptDetails = usage?.prompt_tokens_details;
-  if (isMapping(promptDetails) && Object.keys(promptDetails).length > 0) {
-    out.prompt_tokens_details = normalizeDetails(promptDetails);
+  const baseDetails = isMapping(promptDetails) && Object.keys(promptDetails).length > 0
+    ? normalizeDetails(promptDetails)
+    : {};
+  if (cacheRead > 0) baseDetails.cached_tokens = cacheRead;
+  if (cacheWrite > 0) baseDetails.cache_write_tokens = cacheWrite;
+  if (Object.keys(baseDetails).length > 0) {
+    out.prompt_tokens_details = baseDetails;
   }
   return out;
 }

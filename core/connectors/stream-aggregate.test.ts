@@ -52,6 +52,62 @@ describe("normalizeUsageInts", () => {
       total_tokens: 0,
     });
   });
+
+  // ------------------------------------------------------------------
+  // 缓存字段(2026-12-28 用户报 trae/workbuddy 缓存用量恒 0)
+  // ------------------------------------------------------------------
+
+  it("workbuddy 形状:顶层 cache_read_input_tokens:0 不压过嵌套 details 的 768", () => {
+    const out = normalizeUsageInts({
+      prompt_tokens: 776,
+      completion_tokens: 5,
+      total_tokens: 781,
+      cached_tokens: 0,
+      cache_read_input_tokens: 0,
+      prompt_tokens_details: { cached_tokens: 768 },
+    });
+    expect(out.prompt_tokens_details).toEqual({ cached_tokens: 768 });
+  });
+
+  it("trae 顶层 Anthropic 字段:读/写都保留并归一化进 details", () => {
+    const out = normalizeUsageInts({
+      prompt_tokens: 1000,
+      completion_tokens: 20,
+      total_tokens: 1020,
+      cache_read_input_tokens: 800,
+      cache_creation_input_tokens: 120,
+    });
+    expect(out.cache_read_input_tokens).toBe(800);
+    expect(out.cache_creation_input_tokens).toBe(120);
+    expect(out.prompt_tokens_details).toEqual({ cached_tokens: 800, cache_write_tokens: 120 });
+  });
+
+  it("DeepSeek 风格 prompt_cache_hit_tokens → details.cached_tokens", () => {
+    const out = normalizeUsageInts({ prompt_tokens: 900, prompt_cache_hit_tokens: 700 });
+    expect(out.prompt_tokens_details).toEqual({ cached_tokens: 700 });
+  });
+
+  it("OpenAI 顶层 cached_tokens → details.cached_tokens", () => {
+    const out = normalizeUsageInts({ prompt_tokens: 500, cached_tokens: 400 });
+    expect(out.prompt_tokens_details).toEqual({ cached_tokens: 400 });
+  });
+
+  it("无缓存字段时输出与旧口径完全一致(不凭空加 details)", () => {
+    expect(normalizeUsageInts({ prompt_tokens: 65, completion_tokens: 25 })).toEqual({
+      prompt_tokens: 65,
+      completion_tokens: 25,
+      total_tokens: 90,
+    });
+  });
+
+  it("显式 Anthropic 读字段 >0 时优先,不与嵌套 details 双计", () => {
+    const out = normalizeUsageInts({
+      prompt_tokens: 100,
+      cache_read_input_tokens: 80,
+      prompt_tokens_details: { cached_tokens: 100 },
+    });
+    expect(out.prompt_tokens_details).toEqual({ cached_tokens: 80 });
+  });
 });
 
 /**
@@ -94,6 +150,27 @@ describe("aggregateCompletion", () => {
       completion_tokens: 25,
       total_tokens: 90,
       prompt_tokens_details: { cached_tokens: 40 },
+    });
+  });
+
+  it("尾块 usage 带顶层 Anthropic 缓存字段 → 聚合结果不丢(2026-12-28 trae 回归)", async () => {
+    const out = await aggregateCompletion(
+      (async function* () {
+        yield chunk({
+          choices: [{ index: 0, delta: { content: "OK" }, finish_reason: null }],
+        });
+        yield chunk({
+          choices: [],
+          usage: { prompt_tokens: 1000, completion_tokens: 20, cache_read_input_tokens: 800, cache_creation_input_tokens: 120 },
+        });
+      })(),
+      opts,
+    );
+    expect(out.usage).toMatchObject({
+      prompt_tokens: 1000,
+      cache_read_input_tokens: 800,
+      cache_creation_input_tokens: 120,
+      prompt_tokens_details: { cached_tokens: 800, cache_write_tokens: 120 },
     });
   });
 

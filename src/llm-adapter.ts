@@ -34,6 +34,7 @@ import type {
   UpstreamRequest,
 } from "@as-one/core/src/gateway/types.js";
 import { UpstreamError } from "@as-one/core/src/gateway/types.js";
+import { cacheReadTokensOf, cacheWriteTokensOf } from "@as-one/core/src/connectors/stream-aggregate.js";
 import { BUSY_DETAIL, GatewayHttpError } from "@as-one/core/src/gateway/server.js";
 import type { BlockMessage, BlockRequest, WireBlock } from "@as-one/core/src/wire/anthropic.js";
 import type { AsOneRuntime } from "./setup.js";
@@ -988,7 +989,6 @@ export function toUpstreamRequestFromOptions(options: DshGenerateOptions): Upstr
  */
 function usageFromOpenAI(usage: Record<string, unknown>): DshUsage {
   const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
-  const details = (usage.prompt_tokens_details ?? {}) as Record<string, unknown>;
   const completionDetails = (usage.completion_tokens_details ?? {}) as Record<string, unknown>;
   const promptTokens = num(usage.prompt_tokens);
   const outputTokens = num(usage.completion_tokens);
@@ -996,11 +996,15 @@ function usageFromOpenAI(usage: Record<string, unknown>): DshUsage {
    * 缓存拆分(M1):messages 方言会额外带 Anthropic 原名字段。
    * 有就按「读/写分列」处理(那正是 DSH `DshUsage` 的口径),没有才回落到
    * OpenAI 的 `cached_tokens` 单格。
+   *
+   * ⚠️ 显式 0 **不压过**有效值(2026-12-28,workbuddy 实测):上游同报
+   * `cache_read_input_tokens: 0` 与 `prompt_tokens_details.cached_tokens: 768`,
+   * `??` 只挡 undefined —— 显式 0 会把 768 吞掉,缓存用量恒 0。取数统一走
+   * `cacheReadTokensOf` / `cacheWriteTokensOf`(显式 >0 优先,0/缺省回落
+   * 嵌套 details 与 DeepSeek/顶层别名),读写各自取数、只减一次,不双计。
    */
-  const explicitRead = typeof usage.cache_read_input_tokens === "number" ? num(usage.cache_read_input_tokens) : undefined;
-  const explicitWrite = typeof usage.cache_creation_input_tokens === "number" ? num(usage.cache_creation_input_tokens) : undefined;
-  const cacheReadTokens = explicitRead ?? num(details.cached_tokens);
-  const cacheWriteTokens = explicitWrite ?? 0;
+  const cacheReadTokens = cacheReadTokensOf(usage);
+  const cacheWriteTokens = cacheWriteTokensOf(usage);
   const inputTokens = Math.max(0, promptTokens - cacheReadTokens - cacheWriteTokens);
   const out: DshUsage = {
     inputTokens,

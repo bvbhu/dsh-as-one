@@ -16,6 +16,7 @@
  * @module src/components/api-interface/chat
  */
 
+import { cacheReadTokensOf } from "@as-one/core/src/connectors/stream-aggregate.js";
 import { clientDisconnectSignal } from "@as-one/core/src/gateway/sse.js";
 import {
   cacheRoutingKeyOf,
@@ -253,13 +254,13 @@ export function doneFromError(
 }
 
 /**
- * 流式(或普通)usage → 三键:cached=prompt_tokens_details.cached_tokens。
+ * 流式(或普通)usage → 三键:cached=有效缓存读(`cacheReadTokensOf` 统一
+ * 嵌套 details + 顶层 Anthropic/DeepSeek 别名,显式 0 回落)。
  * usage 缺失 → null(逐 token 字段不得捏造 0)。
  */
 export function usageToTokens(usage: unknown): RequestDoneInfo["usage"] {
   if (!usage || typeof usage !== "object") return null;
   const u = usage as Record<string, unknown>;
-  const details = (u.prompt_tokens_details ?? {}) as Record<string, unknown>;
   const num = (v: unknown): number | undefined => {
     if (v === undefined || v === null) return undefined;
     const n = typeof v === "number" ? v : Number(v);
@@ -267,7 +268,7 @@ export function usageToTokens(usage: unknown): RequestDoneInfo["usage"] {
   };
   return {
     prompt_tokens: num(u.prompt_tokens) ?? 0,
-    cached_tokens: num(details.cached_tokens) ?? 0,
+    cached_tokens: cacheReadTokensOf(usage),
     completion_tokens: num(u.completion_tokens) ?? 0,
   };
 }

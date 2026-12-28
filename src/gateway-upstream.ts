@@ -41,7 +41,7 @@ import { wireShapeOf } from "@as-one/core/src/wire/index.js";
 // 连接复用(任务卡 T):热路径统一走 undici keep-alive 的 httpFetch,而非每步重建的全局 fetch。
 import { httpFetch } from "@as-one/core/src/net/http.js";
 import type { ProviderRegistry } from "@as-one/core/src/config/providers.js";
-import { aggregateCompletion } from "@as-one/core/src/connectors/stream-aggregate.js";
+import { aggregateCompletion, cacheReadTokensOf } from "@as-one/core/src/connectors/stream-aggregate.js";
 import {
   createPluginFetch,
   type PluginBridgeHooks,
@@ -1477,7 +1477,9 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             purposeSource: req.requestSource?.purposeSource ?? null,
             promptTokens: usage?.prompt_tokens,
             completionTokens: usage?.completion_tokens,
-            cachedTokens: usage?.prompt_tokens_details?.cached_tokens,
+            // 缓存读统一走 cacheReadTokensOf:嵌套 details + 顶层 Anthropic/DeepSeek
+            // 别名都认,显式 0 回落(2026-12-28 trae/workbuddy 缓存恒 0 修复)。
+            cachedTokens: cacheReadTokensOf(usage),
           });
           leaseSettled = true;
           // 「实测这个模型不接受 reasoning_effort」的学习结果(2026-10-24 m09328):
@@ -2236,7 +2238,9 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
               purposeSource: req.requestSource?.purposeSource ?? null,
               promptTokens: data.usage?.prompt_tokens,
               completionTokens: data.usage?.completion_tokens,
-              cachedTokens: data.usage?.prompt_tokens_details?.cached_tokens,
+              // 同 stream() 口径:缓存读统一从嵌套 details + 顶层 Anthropic/DeepSeek
+              // 别名取有效值,显式 0 回落(trae 顶层字段 / workbuddy 嵌套 768)。
+              cachedTokens: cacheReadTokensOf(data.usage),
             });
             if (stripReasoningEffort) {
               runtime.onReasoningEffortLearned?.(item.endpoint.provider, item.endpoint.model);

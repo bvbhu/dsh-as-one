@@ -276,6 +276,70 @@ describe("translateStream", () => {
     expect(usage.usage.totalTokens).toBe(105);
   });
 
+  it("workbuddy 形状:顶层 cache_read_input_tokens:0 不压过嵌套 details 的 768(2026-12-28 回归)", async () => {
+    const out = await collectLegal(
+      translateStream(
+        of(
+          chunk({ content: "hi" }, null, {
+            prompt_tokens: 776,
+            completion_tokens: 5,
+            total_tokens: 781,
+            cached_tokens: 0,
+            cache_read_input_tokens: 0,
+            prompt_cache_hit_tokens: 768,
+            prompt_tokens_details: { cached_tokens: 768 },
+          }),
+          chunk({}, "stop"),
+        ),
+        "m",
+      ),
+    );
+    const usage = out.find((c) => c.type === "usage") as Extract<DshStreamChunk, { type: "usage" }>;
+    expect(usage.usage.cacheReadTokens).toBe(768);
+    expect(usage.usage.inputTokens).toBe(8); // 776 − 768,只减一次
+    expect(usage.usage.totalTokens).toBe(781);
+  });
+
+  it("DeepSeek 风格 prompt_cache_hit_tokens 与顶层 cached_tokens 都能读到", async () => {
+    const out = await collectLegal(
+      translateStream(
+        of(
+          chunk({ content: "hi" }, null, {
+            prompt_tokens: 900,
+            completion_tokens: 5,
+            total_tokens: 905,
+            prompt_cache_hit_tokens: 700,
+          }),
+          chunk({}, "stop"),
+        ),
+        "m",
+      ),
+    );
+    const usage = out.find((c) => c.type === "usage") as Extract<DshStreamChunk, { type: "usage" }>;
+    expect(usage.usage.cacheReadTokens).toBe(700);
+    expect(usage.usage.inputTokens).toBe(200);
+  });
+
+  it("顶层 cached_tokens(OpenAI 形态)→ 缓存读", async () => {
+    const out = await collectLegal(
+      translateStream(
+        of(
+          chunk({ content: "hi" }, null, {
+            prompt_tokens: 500,
+            completion_tokens: 5,
+            total_tokens: 505,
+            cached_tokens: 400,
+          }),
+          chunk({}, "stop"),
+        ),
+        "m",
+      ),
+    );
+    const usage = out.find((c) => c.type === "usage") as Extract<DshStreamChunk, { type: "usage" }>;
+    expect(usage.usage.cacheReadTokens).toBe(400);
+    expect(usage.usage.inputTokens).toBe(100);
+  });
+
   it("cached 比 prompt 还大时钳到 0,不给宿主负的未缓存输入", async () => {
     const out = await collectLegal(
       translateStream(

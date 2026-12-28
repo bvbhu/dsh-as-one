@@ -39,6 +39,7 @@
  * @module src/components/api-interface/message
  */
 
+import { cacheReadTokensOf, cacheWriteTokensOf } from "@as-one/core/src/connectors/stream-aggregate.js";
 import { clientDisconnectSignal } from "@as-one/core/src/gateway/sse.js";
 import { GatewayHttpError, readJsonBody, sendJson } from "@as-one/core/src/gateway/http.js";
 import {
@@ -481,26 +482,22 @@ export function anthropicUsageFrom(chatUsage: unknown): AnthropicUsage {
   };
   const prompt = num(u["prompt_tokens"]) ?? 0;
   const completion = num(u["completion_tokens"]) ?? 0;
-  const details = (u["prompt_tokens_details"] ?? {}) as Record<string, unknown>;
-  const cacheRead = num(u["cache_read_input_tokens"]);
-  const cacheWrite = num(u["cache_creation_input_tokens"]);
-  if (cacheRead !== undefined || cacheWrite !== undefined) {
-    const read = cacheRead ?? 0;
-    const write = cacheWrite ?? 0;
-    return {
-      input_tokens: Math.max(0, prompt - read - write),
+  /**
+   * 缓存读/写统一走 `cacheReadTokensOf` / `cacheWriteTokensOf`:显式 Anthropic
+   * 字段 >0 优先,0/缺省回落 `prompt_tokens_details.cached_tokens` 与 DeepSeek/
+   * 顶层别名(2026-12-28:此前显式 0 会压过嵌套 details 的有效值)。
+   */
+  const cacheRead = cacheReadTokensOf(u);
+  const cacheWrite = cacheWriteTokensOf(u);
+  if (cacheRead > 0 || cacheWrite > 0) {
+    const out: AnthropicUsage = {
+      input_tokens: Math.max(0, prompt - cacheRead - cacheWrite),
       output_tokens: completion,
-      cache_read_input_tokens: read,
-      cache_creation_input_tokens: write,
     };
-  }
-  const cached = num(details["cached_tokens"]) ?? 0;
-  if (cached > 0) {
-    return {
-      input_tokens: Math.max(0, prompt - cached),
-      output_tokens: completion,
-      cache_read_input_tokens: cached,
-    };
+    // 0 不落键(不写一堆 0;Anthropic 侧两格都可选)。
+    if (cacheRead > 0) out.cache_read_input_tokens = cacheRead;
+    if (cacheWrite > 0) out.cache_creation_input_tokens = cacheWrite;
+    return out;
   }
   return { input_tokens: prompt, output_tokens: completion };
 }
