@@ -1903,6 +1903,16 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
         tools: rerouted ? undefined : options.tools,
       },
     );
+    // 2026-12-29:DSH 辅助模型调用带 options.purpose(compaction/session-title/
+    // auto-review/translation/timeline-report),作为等价请求头写进 requestSource,
+    // 让网关在途租约记录 purpose(徽标据此显示辅助任务状态词)。空 purpose 不改请求形状。
+    if (typeof options.purpose === "string" && options.purpose.trim() !== "") {
+      request.requestSource = {
+        origin: "direct",
+        purpose: options.purpose,
+        purposeSource: "header",
+      };
+    }
     // 🔐 API key 占位替换（用户 2026-12-17 定案「主要识别替换 apikey」）：
     // DSH 会话的请求不走 HTTP 路由，必须在适配器这一层包一次 —— 否则
     // `llm-adapter` 这条入口会把用户贴的 key 明文发给上游。
@@ -2046,13 +2056,15 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
         session_id: typeof request?.extra?.session_id === "string" ? request.extra.session_id : null,
         prompt_cache_key: request?.prompt_cache_key ?? null,
         discarded_fields: null,
-        // 双请求归因(2026-12-22):DSH 适配器是进程内路径,不经过 HTTP 入口
-        // requestSourceOf,过去 origin/purpose/agent 全落 null;从 options.purpose
-        // 与请求来源如实填,purpose 不是 compaction 时保持 null(不猜测)。
+        // 双请求归因(2026-12-22 / 2026-12-29):DSH 适配器是进程内路径,不经过
+        // HTTP 入口 requestSourceOf;从 options.purpose 如实记录辅助用途。
         origin: "direct",
-        purpose: options.purpose === "compaction" ? "compaction" : null,
+        purpose: typeof options.purpose === "string" && options.purpose.trim() !== ""
+          ? options.purpose
+          : null,
         agent: null,
-        purpose_source: options.purpose === "compaction" ? "header" : null,
+        purpose_source:
+          typeof options.purpose === "string" && options.purpose.trim() !== "" ? "header" : null,
         // DSH 路径的请求日志同样绝不落盘原 key（用户 2026-12-17 定案）。
         request: request === undefined ? undefined : redactRequestForLog(
           { model: request.model, messages: request.messages, stream: true },

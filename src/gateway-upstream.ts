@@ -1192,6 +1192,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             logicalName: model,
             sessionId: affinityKey,
             stream: true,
+            purpose: req.requestSource?.purpose ?? null,
             onPreempt: (reason) => {
               preemptedBy = reason;
               abort.abort();
@@ -2008,6 +2009,7 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             logicalName: model,
             sessionId: affinityKey,
             stream: false,
+            purpose: req.requestSource?.purpose ?? null,
             onPreempt: (reason) => {
               preemptedBy = reason;
               abort.abort();

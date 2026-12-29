@@ -93,6 +93,16 @@ describe("createLocalPortUpstream", () => {
     ).toBeUndefined();
   });
 
+  it("2026-12-29:direct 的 purpose 写 x-as-one-purpose，不污染 bill 归因", () => {
+    const h = headersOf(undefined, {
+      ...REQ,
+      requestSource: { origin: "direct", purpose: "session-title", purposeSource: "header" },
+    } as UpstreamRequest);
+    expect(h["x-as-one-purpose"]).toBe("session-title");
+    expect(h["x-bili-plugin-purpose"]).toBeUndefined();
+    expect(h["x-bili-plugin-agent"]).toBeUndefined();
+  });
+
   it("响应迟迟不来（超过旧 5s 默认值）⇒ 不 abort、最终拿到 body（2026-12-19 修复）", async () => {
     // 网关是惰性响应头：fetch 要等首块才 resolve。模型首字 30–42s 时旧版
     // 5s 定时器会 abort 一个健康连接 → 网关记「客户端断开」+ 回落直连。

@@ -202,16 +202,17 @@ describe("getSessionCurrentRoute", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2026-12-29 用户截图反馈:DSH 辅助模型(compact)与主请求同 sessionId 多租约
+// 2026-12-29 用户追加定案(purpose):主请求优先,辅助请求按 purpose 显示
 // ---------------------------------------------------------------------------
 
-describe("getSessionCurrentRoute:辅助模型租约与压缩车道(2026-12-29)", () => {
-  const auxLease = () =>
+describe("getSessionCurrentRoute:主请求优先 + 辅助 purpose(2026-12-29)", () => {
+  const auxLease = (purpose: string | null = "session-title") =>
     lease({
       leaseId: "aux",
       realModelId: "openrouter/openrouter/free",
       logicalModel: "compact",
       sessionId: "sess-1",
+      purpose,
     });
   const mainLease = () =>
     lease({
@@ -219,23 +220,60 @@ describe("getSessionCurrentRoute:辅助模型租约与压缩车道(2026-12-29)",
       realModelId: "sensenova/deepseek-flash",
       logicalModel: "deepseek-flash",
       sessionId: "sess-1",
+      purpose: null,
     });
 
-  it("1. 辅助 compact 租约排在前 + 主请求 deepseek-flash 在途,非压缩 → 只认主请求", async () => {
-    const ctx = ctxWith({ leases: [auxLease(), mainLease()] });
+  it("1. 辅助租约排在前 + 主请求在途 → 主请求优先,purpose:null", async () => {
+    const ctx = ctxWith({ leases: [auxLease("compaction"), auxLease("session-title"), mainLease()] });
     await expect(
       domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
-    ).resolves.toMatchObject({ logical_model: "deepseek-flash", in_flight: true, model: "deepseek-flash" });
+    ).resolves.toMatchObject({
+      logical_model: "deepseek-flash",
+      in_flight: true,
+      model: "deepseek-flash",
+      purpose: null,
+    });
   });
 
-  it("2. 只有辅助 compact 租约在途,非压缩 → 绝不显示辅助模型:无 pin → null;有 pin → 空闲预计使用", async () => {
-    const noPin = ctxWith({ leases: [auxLease()] });
+  it("2. 只有 session-title 辅助租约在途(logicalModel≠selected) → 显示它并带 purpose", async () => {
+    const ctx = ctxWith({ leases: [auxLease("session-title")] });
+    await expect(
+      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
+    ).resolves.toMatchObject({
+      logical_model: "compact",
+      provider: "openrouter",
+      model: "openrouter/free",
+      in_flight: true,
+      purpose: "session-title",
+    });
+  });
+
+  it("3. 只有 compaction 辅助租约在途 → 无需 compacting 参数即返回它,purpose:compaction", async () => {
+    const ctx = ctxWith({ leases: [auxLease("compaction")] });
+    await expect(
+      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
+    ).resolves.toMatchObject({
+      logical_model: "compact",
+      in_flight: true,
+      purpose: "compaction",
+    });
+  });
+
+  it("4. 多个辅助同时在途 → 优先 compaction", async () => {
+    const ctx = ctxWith({ leases: [auxLease("session-title"), auxLease("auto-review"), auxLease("compaction")] });
+    await expect(
+      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
+    ).resolves.toMatchObject({ in_flight: true, purpose: "compaction" });
+  });
+
+  it("5. 旧租约无 purpose 且 logicalModel≠selected → 不当主请求也不当辅助,落空闲 pin/null", async () => {
+    const noPin = ctxWith({ leases: [auxLease(null)] });
     await expect(
       domainOf(noPin).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
     ).resolves.toBeNull();
 
     const withPin = ctxWith({
-      leases: [auxLease()],
+      leases: [auxLease(null)],
       pinned: "ep-flash",
       chain: [
         { endpoint: { endpointId: "ep-flash", provider: "sensenova", model: "deepseek-flash" } },
@@ -245,54 +283,27 @@ describe("getSessionCurrentRoute:辅助模型租约与压缩车道(2026-12-29)",
       domainOf(withPin).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
     ).resolves.toMatchObject({
       logical_model: "deepseek-flash",
-      provider: "sensenova",
-      model: "deepseek-flash",
       in_flight: false,
+      purpose: null,
     });
   });
 
-  it("3. compacting:true + 只有辅助 compact 租约在途 → 返回该 compact 租约", async () => {
-    const ctx = ctxWith({ leases: [auxLease()] });
-    await expect(
-      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash", true),
-    ).resolves.toMatchObject({
-      logical_model: "compact",
-      provider: "openrouter",
-      model: "openrouter/free",
-      in_flight: true,
+  it("6. 空闲 pin → in_flight:false,purpose:null", async () => {
+    const ctx = ctxWith({
+      pinned: "ep-flash",
+      chain: [
+        { endpoint: { endpointId: "ep-flash", provider: "sensenova", model: "deepseek-flash" } },
+      ],
     });
+    await expect(
+      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash"),
+    ).resolves.toMatchObject({ in_flight: false, purpose: null });
   });
 
-  it("4. compacting:true + 重路由压缩车道租约(<sid>:compaction / #slot) → 优先返回它", async () => {
-    for (const sid of ["sess-1:compaction", "sess-1:compaction#0"]) {
-      const compact = lease({
-        leaseId: "compact",
-        realModelId: "openrouter/openrouter/free",
-        logicalModel: "compact",
-        sessionId: sid,
-      });
-      const ctx = ctxWith({ leases: [mainLease(), auxLease(), compact] });
-      await expect(
-        domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash", true),
-        sid,
-      ).resolves.toMatchObject({
-        logical_model: "compact",
-        provider: "openrouter",
-        in_flight: true,
-      });
-    }
-  });
-
-  it("5. 不传 compacting 等同非压缩;model 为空保持原行为(mine[0])", async () => {
-    const ctx = ctxWith({ leases: [auxLease(), mainLease()] });
-    await expect(
-      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash", undefined),
-    ).resolves.toMatchObject({ logical_model: "deepseek-flash", in_flight: true });
-    await expect(
-      domainOf(ctx).methods.getSessionCurrentRoute("sess-1", "deepseek-flash", false),
-    ).resolves.toMatchObject({ logical_model: "deepseek-flash", in_flight: true });
+  it("7. 空 model 保持原行为(mine[0])", async () => {
+    const ctx = ctxWith({ leases: [mainLease()] });
     await expect(
       domainOf(ctx).methods.getSessionCurrentRoute("sess-1"),
-    ).resolves.toMatchObject({ logical_model: "compact", in_flight: true });
+    ).resolves.toMatchObject({ logical_model: "deepseek-flash", in_flight: true, purpose: null });
   });
 });

@@ -356,6 +356,8 @@ export class Planner {
        * 被调用(用来打断自己的上游调用)。与 `router/router.ts` 同源同义。
        */
       onPreempt?: PreemptNotifier;
+      /** 请求用途(2026-12-29):写进在途租约,供徽标区分主/辅助请求。 */
+      purpose?: string | null;
     },
   ): string {
     if (plan.item === null) return "";
@@ -370,6 +372,7 @@ export class Planner {
         logicalModel: logicalName,
         sessionId,
         stream: !!opts.stream,
+        purpose: opts.purpose || null,
       });
       if (acquired === null) return "";
       leaseId = acquired;
@@ -380,6 +383,7 @@ export class Planner {
         sessionId,
         stream: !!opts.stream,
         onPreempt: opts.onPreempt,
+        purpose: opts.purpose || null,
       });
     }
     if (!this.pins.get(sessionId)) {

@@ -529,6 +529,13 @@ export interface InflightLease {
    * outcome 记录，TTFT 只能在首字节到达的那一刻就地记下。
    */
   ttftMs?: number | null;
+  /**
+   * 请求用途(2026-12-29 定案):来自请求头/purpose 标记,如 `compaction` /
+   * `session-title` / `auto-review` / `translation` / `timeline-report`。
+   * 正常对话请求为 `null`;徽标据此区分主请求与辅助请求及状态词。
+   * 可选字段兼容旧租约与测试构造点。
+   */
+  purpose?: string | null;
 }
 
 /**

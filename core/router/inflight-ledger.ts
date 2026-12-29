@@ -330,6 +330,8 @@ export class InflightLedger {
        * `acquireDirect` 的受害者筛选),登记了也永远不会触发。
        */
       onPreempt?: PreemptNotifier;
+      /** 请求用途(2026-12-29):写进租约 `purpose`,空串归一 null。 */
+      purpose?: string | null;
       now?: number;
     } = {},
   ): string {
@@ -351,6 +353,7 @@ export class InflightLedger {
       convNo: this.convNo(opts.sessionId ?? ""),
       // 2026-12-23 用户定案：在途 TTFT 初始为 null，首字节到达时只写一次。
       ttftMs: null,
+      purpose: opts.purpose || null, // 空串归一 null(主请求)
     };
     const capacityKey = this.capacityKeyOf(realModelId, opts.endpointId);
     let bucket = this.leases.get(capacityKey);
@@ -399,6 +402,8 @@ export class InflightLedger {
       logicalModel?: string;
       sessionId?: string;
       stream?: boolean;
+      /** 请求用途(透传给 acquire,空串归一 null)。 */
+      purpose?: string | null;
       now?: number;
     } = {},
   ): string | null {

@@ -123,10 +123,14 @@ export function headersOf(key: string | undefined, req: UpstreamRequest): Record
     const trimmed = sessionId.trim();
     if (trimmed.length > 0) headers["x-as-one-session-id"] = trimmed;
   }
-  // bili/bill 的来源归因：网关 chat handler 用 x-bili-* 头判 origin/purpose。
-  // 本地端口转发时把 adapter 已知的来源字段带到网关，避免 bill 统计丢归因。
+  // 来源归因(2026-12-29):bill 仍用 x-bili-plugin-purpose(会令网关判 origin=bill);
+  // as-one 适配器直连辅助请求(purpose)走专用头 x-as-one-purpose,不污染 bill 归因。
   const source = req.requestSource;
-  if (source?.purpose) headers["x-bili-plugin-purpose"] = source.purpose;
+  if (source?.origin === "bill" && source.purpose) {
+    headers["x-bili-plugin-purpose"] = source.purpose;
+  } else if (source?.purpose) {
+    headers["x-as-one-purpose"] = source.purpose;
+  }
   if (source?.agent) headers["x-bili-plugin-agent"] = source.agent;
   if (source?.conversation) headers["x-bili-plugin-conversation"] = source.conversation;
   return headers;

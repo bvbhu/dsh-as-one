@@ -267,6 +267,8 @@ export class InflightLease {
   readonly convNo: number;
   /** 直连请求占用(true = 可抢占逻辑租约,不被逻辑请求抢占)。 */
   readonly direct: boolean;
+  /** 请求用途(2026-12-29):辅助请求带 purpose,主请求为 null。 */
+  readonly purpose: string | null;
 
   constructor(data: InflightLeaseData) {
     this.leaseId = data.leaseId;
@@ -280,6 +282,7 @@ export class InflightLease {
     this.expiresAt = data.expiresAt;
     this.convNo = data.convNo;
     this.direct = data.direct;
+    this.purpose = data.purpose ?? null;
   }
   elapsedS(now?: number): number {
     return Math.max(0, (now ?? monotonic()) - this.startedAt);
@@ -485,6 +488,7 @@ export class InflightLedger implements InflightLedgerLike {
       startedAt: t,
       expiresAt: t + this._lease,
       convNo: this._convNo(opts.sessionId ?? ""),
+      purpose: opts.purpose || null,
     });
     let bucket = this._leases.get(capacityKey);
     if (!bucket) {

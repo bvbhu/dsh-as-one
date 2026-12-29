@@ -182,6 +182,12 @@ export interface SessionCurrentRoute {
   is_logical: boolean;
   /** true = 有请求**正在跑**,这个模型就是它此刻在用的;false = 亲和钉住的下一跳。 */
   in_flight: boolean;
+  /**
+   * 请求用途(2026-12-29 定案):在途租约的 `purpose`(compaction/session-title/
+   * auto-review/translation/timeline-report 等),空闲恒 null。徽标据此给辅助
+   * 请求显示用途状态词;正常对话请求为 null。
+   */
+  purpose: string | null;
 }
 
 
@@ -1692,7 +1698,6 @@ export interface RendererApi {
   getSessionCurrentRoute(
     sessionId: string,
     model?: string,
-    compacting?: boolean,
   ): Promise<SessionCurrentRoute | null>;
   /**
    * 重启网关入口**只保留给托盘菜单**(用户定案 m03639),面板不暴露该方法。

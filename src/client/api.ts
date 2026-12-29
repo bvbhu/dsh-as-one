@@ -79,13 +79,8 @@ export function bindPanelBridge(): void {
 export function fetchSessionCurrentRoute(
   sessionId: string,
   model: string,
-  compacting?: boolean,
 ): Promise<SessionCurrentRoute | null> {
-  return post<SessionCurrentRoute | null>("getSessionCurrentRoute", [
-    sessionId,
-    model,
-    ...(compacting === undefined ? [] : [compacting]),
-  ]);
+  return post<SessionCurrentRoute | null>("getSessionCurrentRoute", [sessionId, model]);
 }
 
 // ── 面板设置(侧栏显隐开关 / plugins.row.config 行配置页用) ──────────────

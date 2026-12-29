@@ -524,4 +524,13 @@ describe("InflightLedger 容量活来源与观测", () => {
     expect(ledger.releaseBucket("missing/x")).toBe(0);
     expect(ledger.releaseBucket("workbuddy/hy4-preview")).toBe(1);
   });
+
+  it("2026-12-29:acquire / acquireDirect 的 purpose 写入租约，空串归一 null", () => {
+    const ledger = new InflightLedger({ leaseSeconds: 600, clock: mutableClock() });
+    ledger.acquire(KEY, { endpointId: EP1, purpose: "session-title" });
+    ledger.acquire(KEY, { endpointId: EP2, purpose: "" });
+    ledger.acquireDirect(KEY, 4, { endpointId: EP3, purpose: "compaction" });
+    const rows = ledger.detail();
+    expect(rows.map((r) => r.purpose).sort()).toEqual(["compaction", null, "session-title"]);
+  });
 });

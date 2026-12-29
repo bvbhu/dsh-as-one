@@ -179,15 +179,12 @@ export interface OverviewDomain {
      *
      * @param sessionId DSH 会话 id(与网关记账用的 `session_id` 同字段)。
      * @param model 会话当前选中的模型名 —— 空闲态靠它把亲和 pin 的 `endpointId`
-     *   翻回「哪台真实模型」;非压缩在途态靠它区分主请求与辅助请求。
-     * @param compacting 客户端 ChatSnapshot 判定的「是否正在压缩」:true 时切换
-     *   显示压缩车道租约(2026-12-29 定案)。
+     *   翻回「哪台真实模型」;在途态靠它区分主请求与辅助请求。
      * @returns 在途请求的真实模型 / 亲和钉住的下一跳;查不到 `null`(界面不画)。
      */
     getSessionCurrentRoute(
       sessionId: string,
       model?: string,
-      compacting?: boolean,
     ): Promise<SessionCurrentRoute | null>;
     getUsageSummary(): Promise<UsageHistory>;
     getRequestLogStatus(): Promise<RequestLogStatus>;
@@ -1747,21 +1744,21 @@ function validateSettingWrites(
     /**
      * 某 DSH 会话**当前请求**的真实模型(输入框内徽标用)。
      *
-     * ⚠️ **2026-12-29 用户截图反馈 fix**(`docs/route-badge-aux-task.md`):
-     * DSH 新版「辅助模型」可设成 as-one 的聚合模型(如 `compact`「压缩专用」),
-     * 辅助请求(会话标题/自动审查等)与主请求共用同一个 DSH `sessionId`,但
-     * `logicalModel` 不同 —— 网关在途账本里同会话会有**多条租约**。旧实现只按
-     * `sessionId` 取第一条,于是主模型 `deepseek-flash` 在跑时徽标误显示
+     * ⚠️ **2026-12-29 用户追加定案**(`docs/route-badge-purpose-task.md`):
+     * DSH 新版「辅助模型」(会话标题/自动审查/压缩/翻译/时间线报告)与主请求
+     * 共用同一个 DSH `sessionId`,网关在途账本里同会话会有**多条租约**。旧实现
+     * 只按 `sessionId` 取第一条,于是主模型 `deepseek-flash` 在跑时徽标误显示
      * 「正在使用 压缩专用 → OpenRouter openrouter/free」。
-     * 现在**徽标只代表对话主请求**:非压缩只认 `logicalModel === model` 的租约,
-     * 辅助租约一律忽略(会话空闲时按空闲 pin 显示或 null,绝不显示辅助模型);
-     * 真正压缩时由 `compacting=true` 切换到压缩车道租约,由客户端状态词显示
-     * 「正在压缩」。
+     * 现在按租约 `purpose` 区分:**正常主请求优先**(`!purpose` 且 model 空或
+     * `logicalModel === model`);只有辅助请求在途时才显示辅助请求(优先
+     * `purpose === "compaction"`,否则第一条带 purpose 的租约),并由客户端按
+     * `route.purpose` 渲染用途状态词(不再用 ChatSnapshot 判压缩)。
+     * 无 purpose 且 logicalModel ≠ selected 的旧租约不当作主请求也不当辅助。
      *
      * 两段取数,对应两种真实状态:
      *
      * 1. **在途**(`ctx.ledger.detail()` 里租约的 `sessionId` 命中,并按上面的
-     *    主请求/压缩车道口径筛选)→ 这就是「当前这次请求正在用谁」,是账本里的
+     *    主请求优先/辅助其次口径筛选)→ 这就是「当前这次请求正在用谁」,是账本里的
      *    **精确值**,不是推断。租约在 `router.commit` 时建立、`router.finish`
      *    时释放,窗口恰好等于请求时长。
      * 2. **空闲** → 会话亲和 pin(`router.pins`)指向的端点;再拿选中的模型去
@@ -1779,7 +1776,6 @@ function validateSettingWrites(
     async getSessionCurrentRoute(
       sessionId: string,
       model?: string,
-      compacting?: boolean,
     ): Promise<SessionCurrentRoute | null> {
       const wanted = String(sessionId ?? "");
       if (wanted === "") return null;
@@ -1789,6 +1785,7 @@ function validateSettingWrites(
         realModelId: string,
         logical: string | null,
         inFlight: boolean,
+        purpose: string | null = null,
       ): SessionCurrentRoute => {
         const slash = realModelId.indexOf("/");
         const provider = slash > 0 ? realModelId.slice(0, slash) : "";
@@ -1832,31 +1829,21 @@ function validateSettingWrites(
           provider_display_name: providerLabel,
           is_logical: logical !== null && logical !== "" && logical !== realModelId,
           in_flight: inFlight,
+          purpose,
         };
       };
 
-      // 1) 在途请求优先 —— 按 2026-12-29 定案严格区分主请求/压缩/辅助请求。
+      // 1) 在途请求优先 —— 2026-12-29 定案:主请求 > compaction 辅助 > 其它辅助。
       const mine = ctx.ledger.detail().filter((row) => row.sessionId === wanted);
-      if (compacting === true) {
-        // 压缩中:优先重路由压缩车道(<sid>:compaction / <sid>:compaction#slot);
-        // 否则取同会话里非选中模型的租约(DSH 辅助模型=压缩专用时走这条);
-        // 再否则 mine[0]。
-        const leases = ctx.ledger.detail();
-        const compactLease = leases.find(
-          (row) =>
-            row.sessionId === `${wanted}:compaction` ||
-            row.sessionId.startsWith(`${wanted}:compaction#`),
-        );
-        const lease =
-          compactLease ??
-          mine.find((row) => row.logicalModel !== selected) ??
-          mine[0];
-        if (lease !== undefined) return routeOf(lease.realModelId, lease.logicalModel, true);
-      } else {
-        // 非压缩:只认主请求租约(logicalModel === selected);辅助请求一律忽略,
-        // 落回下面的空闲 pin 分支。model 为空时保持原行为(mine[0])。
-        const lease = selected !== "" ? mine.find((row) => row.logicalModel === selected) : mine[0];
-        if (lease !== undefined) return routeOf(lease.realModelId, lease.logicalModel, true);
+      const main =
+        selected === ""
+          ? mine.find((row) => !row.purpose)
+          : mine.find((row) => !row.purpose && row.logicalModel === selected);
+      const aux =
+        mine.find((row) => row.purpose === "compaction") ?? mine.find((row) => Boolean(row.purpose));
+      const lease = main ?? aux;
+      if (lease !== undefined) {
+        return routeOf(lease.realModelId, lease.logicalModel, true, lease.purpose ?? null);
       }
 
       // 2) 空闲:亲和 pin → 候选链里的那台成员。

@@ -38,7 +38,7 @@ import React from "react";
 import type { SessionCurrentRoute } from "@as-one/panel-ui";
 
 import { AS_ONE_PROVIDER_ID, fetchSessionCurrentRoute } from "./api.js";
-import { isCompactingSnapshot, statusWordOf } from "./compacting.js";
+import { statusWordOf } from "./compacting.js";
 export { statusWordOf } from "./compacting.js";
 
 /** 轮询间隔(ms):略快于「发一条消息」的节奏,又不至于把面板接口当心跳。 */
@@ -56,12 +56,6 @@ export type AsOneCurrentModelBadgeProps = {
    * 而不是整块消失。
    */
   useProjection?: (name: string) => unknown;
-  /**
-   * 宿主 chat 模块注入的 ChatSnapshot 选择器(标准 SessionStandardProps)。
-   * 用它派生「本会话是否正在压缩」——只替换状态词,不改布局/轮询。
-   * 老宿主没传时必须安全降级为不压缩(保持原文案),不得报错。
-   */
-  useChat?: <T>(selector: (snapshot: unknown) => T) => T;
 };
 
 /** `modelSelection` 投影里我们需要的部分(其余字段不关心)。 */
@@ -127,13 +121,10 @@ export function providerLabelOf(route: SessionCurrentRoute): string {
  */
 
 /** 一句话说明数据来源,放在 title 里(不占正文宽度)。 */
-function titleOf(route: SessionCurrentRoute, compacting = false): string {
+function titleOf(route: SessionCurrentRoute): string {
   const base = `真实模型:${providerLabelOf(route)}/${route.model}`;
-  const word = statusWordOf(route, compacting);
-  return compacting
-    ? `本次请求正在压缩 ${base}(网关在途账本,${POLL_MS / 1000}s 刷新)`
-    : route.in_flight
-    ? `本次请求${word} ${base}(网关在途账本,${POLL_MS / 1000}s 刷新)`
+  return route.in_flight
+    ? `本次请求${statusWordOf(route)} ${base}(网关在途账本,${POLL_MS / 1000}s 刷新)`
     : `下一条消息预计使用 ${base}(会话亲和钉住的成员;规则变动会重新选路)`;
 }
 
@@ -149,12 +140,6 @@ export function AsOneCurrentModelBadge(
   const mine = selection !== null && selection.provider === AS_ONE_PROVIDER_ID;
   const model = mine ? selection.model : "";
   const [route, setRoute] = React.useState<SessionCurrentRoute | null>(null);
-  // 压缩检测:宿主注入 useChat 才读;老宿主没传 → 不压缩(原文案),不报错。
-  // hooks 必须无条件调用(在 mine/route 早退之前),否则违反 React 规则。
-  const compacting =
-    typeof props.useChat === "function"
-      ? Boolean(props.useChat((snapshot) => isCompactingSnapshot(snapshot)))
-      : false;
 
   React.useEffect(() => {
     if (sid === "" || !mine) {
@@ -163,7 +148,7 @@ export function AsOneCurrentModelBadge(
     }
     let cancelled = false;
     const load = (): void => {
-      void fetchSessionCurrentRoute(sid, model, compacting)
+      void fetchSessionCurrentRoute(sid, model)
         .then((next) => {
           if (!cancelled) setRoute(next);
         })
@@ -178,7 +163,7 @@ export function AsOneCurrentModelBadge(
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [sid, model, mine, compacting]);
+  }, [sid, model, mine]);
 
   // 别家 provider 当值 → 不画(不抢 dsh-connect 的地盘);查不到 → 不画。
   if (!mine || route === null) return null;
@@ -192,7 +177,7 @@ export function AsOneCurrentModelBadge(
   return (
     <span
       data-as-one-current-model=""
-      title={titleOf(route, compacting)}
+      title={titleOf(route)}
       style={{
         display: "inline-flex",
         alignItems: "center",
@@ -219,7 +204,7 @@ export function AsOneCurrentModelBadge(
         }}
       />
       <span style={{ flex: "0 0 auto", opacity: 0.75 }}>
-        {statusWordOf(route, compacting)}
+        {statusWordOf(route)}
       </span>
       {/*
         供应商标签 —— 2026-11-18 用户定案：**不要和聚合模型挨在一起**。
@@ -240,10 +225,8 @@ export function AsOneCurrentModelBadge(
       >
         <span
           title={
-            compacting
-              ? `本次请求正在压缩 ${providerLabelOf(route)}/${route.model}`
-              : route.in_flight
-              ? `本次请求正在使用 ${providerLabelOf(route)}/${route.model}`
+            route.in_flight
+              ? `本次请求${statusWordOf(route)} ${providerLabelOf(route)}/${route.model}`
               : `下一条消息预计使用 ${providerLabelOf(route)}/${route.model}`
           }
           style={{

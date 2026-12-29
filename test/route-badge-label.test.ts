@@ -28,6 +28,7 @@ function route(over: Partial<SessionCurrentRoute> = {}): SessionCurrentRoute {
     provider_display_name: "AStudio",
     is_logical: true,
     in_flight: true,
+    purpose: null,
     ...over,
   };
 }
@@ -93,11 +94,11 @@ describe("`logicalLabelOf`", () => {
   });
 });
 
-describe("状态词(`statusWordOf`,2026-12-25 压缩时改「正在压缩」)", () => {
-  it("压缩时「正在压缩」;非压缩 in_flight「正在使用」;空闲「预计使用」", () => {
-    expect(statusWordOf(route({ in_flight: true }), true)).toBe("正在压缩");
-    expect(statusWordOf(route({ in_flight: false }), true)).toBe("正在压缩");
-    expect(statusWordOf(route({ in_flight: true }), false)).toBe("正在使用");
-    expect(statusWordOf(route({ in_flight: false }), false)).toBe("预计使用");
+describe("状态词(`statusWordOf`,2026-12-29 按 purpose)", () => {
+  it("压缩用途「正在压缩」，会话标题「正在生成会话标题」；非辅助 in_flight「正在使用」；空闲「预计使用」", () => {
+    expect(statusWordOf(route({ in_flight: true, purpose: "compaction" }))).toBe("正在压缩");
+    expect(statusWordOf(route({ in_flight: true, purpose: "session-title" }))).toBe("正在生成会话标题");
+    expect(statusWordOf(route({ in_flight: true, purpose: null }))).toBe("正在使用");
+    expect(statusWordOf(route({ in_flight: false, purpose: null }))).toBe("预计使用");
   });
 });

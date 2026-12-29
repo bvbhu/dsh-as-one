@@ -172,6 +172,18 @@ export function requestSourceOf(
       purpose_source: purpose === null ? null : "header",
     };
   }
+  // 2026-12-29:as-one 适配器经本地 4000 端口转发辅助请求(purpose)用专用头,
+  // 不写 x-bili-* ⇒ origin 仍是 direct,不污染 bill 统计归因。
+  const asOnePurpose = head("x-as-one-purpose")?.trim();
+  if (asOnePurpose) {
+    return {
+      origin: "direct",
+      purpose: asOnePurpose,
+      agent: null,
+      conversation: null,
+      purpose_source: "header",
+    };
+  }
   // 兜底:最后一条 system/user 文本含 bill 压缩摘要特征串 → 启发式判 compaction。
   const textOf = (v: unknown): string => {
     if (typeof v === "string") return v;

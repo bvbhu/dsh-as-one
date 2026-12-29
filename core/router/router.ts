@@ -627,6 +627,8 @@ export class Router {
        * ⚠️ 只对**逻辑**租约有意义:直连租约不被抢占(见 `acquireDirect`)。
        */
       onPreempt?: PreemptNotifier;
+      /** 请求用途(2026-12-29):写进在途租约,供徽标区分主/辅助请求。 */
+      purpose?: string | null;
     } = {},
   ): string {
     if (planItem === null || planItem === undefined) {
@@ -646,6 +648,7 @@ export class Router {
           logicalModel: logicalName,
           sessionId,
           stream: opts.stream ?? false,
+          purpose: opts.purpose || null,
         },
       );
       if (preempted === null) return "";
@@ -658,6 +661,7 @@ export class Router {
         stream: opts.stream ?? false,
         // ⚠️ 登记抢占回调:直连请求挤掉本租约时,靠它打断本请求的上游调用。
         onPreempt: opts.onPreempt,
+        purpose: opts.purpose || null,
       });
     }
     // 「已有 pin 就不覆盖」—— 并发请求顺延到别的档是**临时的**,不该改写会话的长期归属。

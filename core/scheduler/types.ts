@@ -321,6 +321,8 @@ export interface InflightLeaseData {
   convNo: number; // 会话内序号(从 1;无 session = 0)
   /** 直连请求占用(true = 可抢占逻辑租约,不被逻辑请求抢占)。 */
   direct: boolean;
+  /** 请求用途(2026-12-29):辅助请求带 purpose,主请求为 null。 */
+  purpose?: string | null;
 }
 
 /** 已完成请求(留档用;按条数裁剪,ui.recent_limit)。 */
@@ -474,6 +476,8 @@ export interface AcquireOptions {
    * 同一套抢占语义的两个视图,行为分家会让「谁被抢了」在不同宿主里不一致。
    */
   onPreempt?: PreemptNotifier;
+  /** 请求用途(2026-12-29):写进在途租约 `purpose`,空串归一 null。 */
+  purpose?: string | null;
 }
 
 export interface ReleaseOptions {

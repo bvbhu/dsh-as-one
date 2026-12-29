@@ -80,4 +80,30 @@ describe("requestSourceOf", () => {
       purpose_source: null,
     });
   });
+
+  it("2026-12-29:x-as-one-purpose → direct/header，不触发 bill 归因", () => {
+    expect(requestSourceOf({ "x-as-one-purpose": "session-title" }, {})).toEqual({
+      origin: "direct",
+      purpose: "session-title",
+      agent: null,
+      conversation: null,
+      purpose_source: "header",
+    });
+    // 大小写不敏感 + trim
+    expect(requestSourceOf({ "X-As-One-Purpose": "  compaction  " }, {})).toEqual({
+      origin: "direct",
+      purpose: "compaction",
+      agent: null,
+      conversation: null,
+      purpose_source: "header",
+    });
+    // x-bili 头仍优先判 bill
+    expect(requestSourceOf({ "x-as-one-purpose": "session-title", "x-bili-plugin-purpose": "compaction" }, {})).toEqual({
+      origin: "bill",
+      purpose: "compaction",
+      agent: null,
+      conversation: null,
+      purpose_source: "header",
+    });
+  });
 });
