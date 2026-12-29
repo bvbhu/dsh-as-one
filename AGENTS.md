@@ -26,7 +26,7 @@
 
 | 角色名 | 职责 | 触发条件 |
 |---|---|---|
-| `daily-banwatch` | 读取 `docs/daily-banwatch-task.md`，执行巡检 + 签到，回传报告 | 每日定时任务（schedule-613b46db） |
+| `daily-banwatch` | 读取 `docs/daily-banwatch-task.md`，执行巡检 + 签到，追加 `docs/ban-watch.md` 当日小节并做现行文档翻修，回传报告 | 每日定时任务（schedule-613b46db，每天 18:00） |
 | `compact-fix` | 读取 `docs/compact-trigger-task.md`，修复源码缺陷，跑 typecheck/test | 源码缺陷修复任务 |
 | `settings-page` | 读取 `docs/settings-page-task.md`，子组件配置入口（Config schema + DSH 设置页投影）与面板设置项维护；也读 `docs/external-usage-map-task.md` 做统计归并映射表设置项 | 配置入口/设置项新增或重构 |
 | `gateway-port` | 读取 `docs/gateway-port-task.md`，对外网关独立固定端口（OpenAI/Messages 兼容 API）的接线与维护 | 对外网关端口/挂载方式改动 |
