@@ -1,0 +1,10 @@
+{
+  "name": "magpie-astudio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": { ".": "./index.mjs", "./server": "./index.mjs" },
+  "scripts": { "test": "node --test" },
+  "description": "Standalone magpie AStudio Responses provider with usage and check-in hooks"
+}
