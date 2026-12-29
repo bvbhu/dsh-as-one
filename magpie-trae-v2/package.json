@@ -1,0 +1,12 @@
+{
+  "name": "magpie-trae-v2",
+  "version": "0.1.0",
+  "description": "as-one Trae 渠道插件：@magpie-community/opencode-trae-auth@0.2.93（vendor/ 原样）+ provider id 适配层（trae-cn → trae，adapter.mjs）",
+  "type": "module",
+  "main": "./adapter.mjs",
+  "exports": {
+    ".": "./adapter.mjs"
+  },
+  "private": true,
+  "license": "MIT"
+}
