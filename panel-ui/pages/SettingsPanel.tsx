@@ -1786,7 +1786,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    * 用户要「避免黑盒」,说明必须看得见。渲染成控件下方一行 `.field-help`。
    * `str` 带 suggestions 时走 `SuggestionInput`(可搜索弹层,仍可自由输入)。
    */
-  function field(section: string, spec: SettingSpec, wide = false): React.JSX.Element {
+  function field(section: string, spec: SettingSpec, narrow = false): React.JSX.Element {
     const value = draft[section]?.[spec.key] ?? "";
     const kind = spec.kind;
     const on = value === "true" || value === "1";
@@ -1860,7 +1860,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       } else {
         control = (
           <input
-            className="input"
+            className={`input${narrow ? " narrowInput" : ""}`}
             type={kind === "int" || kind === "float" ? "number" : "text"}
             min={spec.min}
             max={spec.max}
@@ -2474,8 +2474,11 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
         <div className="card-head">
           <h2>辅助请求路由</h2>
         </div>
-        <div className="kv-grid kv-wide-grid">
-          {/* 三条重路由车道 */}
+        {/* 2026-12-29 EditHere 导语:说清作用域 —— 只重路由进入网关的请求;
+            DSH 自身的辅助模型(会话标题等)在 DSH 设置里配。 */}
+        <p className="setting-card-intro">这里的重路由只作用于进入 as-one 网关的请求；DSH 自身的辅助模型（如会话标题）请在 DSH 设置里配置。</p>
+        <div className="kv-grid">
+          {/* 两条重路由车道(会话标题 2026-12-29 移除) */}
           {routeSpecs.map((spec) => {
             const value = draft.route?.[spec.key] ?? "";
             // 历史值(库里配的、但当前聚合模型列表里没有)也要留在选项里,
@@ -2493,6 +2496,10 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
                     options={options.map((name) => ({ value: name, label: labelOf(name) }))}
                     onChange={(next) => setValue("route", spec, next)}
                   />
+                  {/* help 透传自 SettingFieldSpec(route 两行不走 field(),手动渲染 .field-help) */}
+                  {spec.help !== undefined && spec.help !== "" ? (
+                    <span className="field-help">{spec.help}</span>
+                  ) : null}
                 </span>
               </React.Fragment>
             );
@@ -2502,7 +2509,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           {modeSpec !== undefined ? field("compaction", modeSpec) : null}
 
           {/* 会话粘性 */}
-          {pinSecondsSpec !== undefined ? field("scheduler", pinSecondsSpec) : null}
+          {pinSecondsSpec !== undefined ? field("scheduler", pinSecondsSpec, true) : null}
         </div>
       </section>
     );
@@ -2512,13 +2519,16 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
   /* ── 辅助请求路由(route.*)─────────────────────────────────────── */
 
   /**
-   * 三张「车道」的字段键 —— 与 `src/reroute.ts` 的 `REROUTE_SETTING_KEYS` 逐字对应。
+   * 两张「车道」的字段键 —— 与 `src/reroute.ts` 的 `REROUTE_SETTING_KEYS` 逐字对应。
    *
-   * 为什么单独开一张卡:这三个键 2026-11-14 之前只在 `SETTING_FIELDS` 里登记过、
+   * 为什么单独开一张卡:这两个键 2026-11-14 之前只在 `SETTING_FIELDS` 里登记过、
    * 页面上**从来没有渲染入口**(`sectionCard` 只认 external_refresh / retry / ui),
    * 于是一个能改行为的功能变成了只能改库的死开关。
+   *
+   * ⚠️ 2026-12-29 用户定案:「会话标题」车道移除 —— DSH 新版设置页自带「辅助模型」,
+   * as-one 不再重复提供(旧库值 route.session_title 自然失效)。
    */
-  const ROUTE_KEYS = ["route.compact", "route.vision", "route.session_title"] as const;
+  const ROUTE_KEYS = ["route.compact", "route.vision"] as const;
 
   /** 单张设置卡(外部数据刷新 / 重试策略 / 界面)。
    *  ⚠️ 2026-12-19「签到」段已移除;2026-12-20 设备号派生开关也随派生机制一并移除
@@ -2547,12 +2557,12 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           {/* 可重试错误码 —— 标签左/输入框右**同一行**(用户 2026-11:不要分成两行);
               值较长,给它单独一个 .kv-grid,输入框用 .wideInput 撑满剩余宽度。 */}
           {codesField ? (
-            <div className="kv-grid">{field("retry", codesField, true)}</div>
+            <div className="kv-grid">{field("retry", codesField)}</div>
           ) : null}
           {/* Retry-After 采纳上限(小时) —— 2026-12-17 EditHere 批注:从「重试次数」
               分组移出,排在「默认可重试错误」之下、退避曲线之上(用户拖框指定位置)。 */}
           {maxHonoredField ? (
-            <div className="kv-grid">{field("retry", maxHonoredField, true)}</div>
+            <div className="kv-grid">{field("retry", maxHonoredField)}</div>
           ) : null}
           {chartBlock}
         </div>

@@ -1131,4 +1131,36 @@ describe("设置页长标签卡片布局类", () => {
     expect(setupTs).toContain("maxHonoredRetryAfterSeconds(db)");
     expect(setupTs).toContain("setting.migrated.retry_retry_after_hours");
   });
+
+  it("辅助请求路由卡整理（2026-12-29 EditHere）：会话标题车道移除 + 布局同宽 + 小字说明", () => {
+    // A:会话标题车道整体移除(DSH 自带「辅助模型」)。
+    expect(constantsTs).not.toContain('key: "route.session_title"');
+    expect(panelTs).not.toContain('"route.session_title"');
+    // ROUTE_KEYS 只剩两条车道。
+    expect(panelTs).toContain('const ROUTE_KEYS = ["route.compact", "route.vision"] as const;');
+    // B:容器改普通 kv-grid(选择器与输入框同宽),不再有 kv-wide-grid。
+    expect(panelTs).not.toContain("kv-wide-grid");
+    expect(css).not.toContain(".kv-wide-grid");
+    expect(css).not.toContain("wideInput");
+    // 会话粘性数字输入收窄到 120px(新增 narrowInput 类)。
+    expect(css).toContain(".kv-grid .v > .input.narrowInput {");
+    expect(css).toContain("width: 120px;");
+    expect(panelTs).toContain('field("scheduler", pinSecondsSpec, true)');
+    // field() 的死 wide 形参已删(签名只剩 narrow)。
+    expect(panelTs).not.toContain("spec: SettingSpec, wide = false");
+    // B4:.field-help 独占整行(带 help 的行里说明在控件下方而不是右边)。
+    expect(css).toContain(".kv-grid .v:has(> .field-help)");
+    expect(css).toContain("flex-basis: 100%");
+    // C:小字说明 —— 卡片导语 + 四个设置项 help(语义不可丢)。
+    expect(panelTs).toContain("这里的重路由只作用于进入 as-one 网关的请求");
+    expect(constantsTs).toContain("只重路由进入网关的压缩摘要请求");
+    expect(constantsTs).toContain("仅用于网关中不支持原生视觉的模型");
+    expect(constantsTs).toContain("只影响 as-one 压缩增强的分块方式");
+    expect(constantsTs).toContain("同一会话在该时长内优先复用同一账号/通道");
+    // route 两行不走 field(),手动渲染 .field-help。
+    expect(panelTs).toContain('className="field-help">{spec.help}</span>');
+    // D(可选):DETAILS.md 表格行同步删。
+    const detailsMd = readFileSync(join(here, "..", "DETAILS.md"), "utf8");
+    expect(detailsMd).not.toContain("route.session_title");
+  });
 });

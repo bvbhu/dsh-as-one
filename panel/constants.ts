@@ -334,6 +334,8 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     label: "会话粘性时长（秒）",
     min: 0,
     max: 86400,
+    // 2026-12-29 EditHere:小字说明 —— 粘性复用同一账号/通道。
+    help: "同一会话在该时长内优先复用同一账号/通道；0 = 不粘（默认 900）。",
   },
   // (fast-due-first 的五个设置项 fast.ttft_max_ms / fast.ttft_exclude_ratio /
   //  fast.ttft_off_at / fast.ttft_on_at / fast.first_token_timeout_ms 已随
@@ -543,19 +545,18 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     def: "",
     kind: "str",
     label: "压缩摘要",
+    // 2026-12-29 EditHere:小字说明 —— 只重路由进入网关的压缩摘要请求;
+    // DSH 自己的默认压缩模型在 DSH 设置里改,不在这里。
+    help: "只重路由进入网关的压缩摘要请求；如需调整 DSH 配置的默认压缩模型，请在 DSH 设置里改。",
   },
   {
     key: "route.vision",
     def: "",
     kind: "str",
     label: "图片解析(必须能看图)",
+    help: "仅用于网关中不支持原生视觉的模型（先把图片转成文字）；本身能看图的模型不经过这里。",
   },
-  {
-    key: "route.session_title",
-    def: "",
-    kind: "str",
-    label: "会话标题",
-  },
+
   // ── 出站图片压缩（已移除）──────────────────────────────────────────────
   // 用户 2026-12-13 撤掉三项设置键；2026-12-25 进一步定案「全渠道全供应商
   // 保留原始分辨率与原始画质，不做压缩/转码」—— CodeArts 出站压缩功能与
@@ -574,6 +575,8 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     def: "default",
     kind: "enum",
     label: "压缩模式",
+    // 2026-12-29 EditHere:小字说明 —— 只影响 as-one 压缩增强的分块方式。
+    help: "只影响 as-one 压缩增强的分块方式，不改变 DSH 原生压缩。",
     options: [
       // 2026-11 用户定案文案：「一次完成」强调 DSH 原生行为，
       // 「带锚点分块-合并」「分块-合并」直接描述做法（不再站现英文 quilt）。

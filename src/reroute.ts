@@ -1,8 +1,8 @@
 /**
  * 辅助请求的**重路由设置**。
  *
- * 宿主除了用户那一轮对话,还会自己发几种「辅助请求」:压缩摘要、会话标题;
- * 网关自己还有图像桥解析。这些请求全部经同一个 adapter 出站,只是带了
+ * 宿主除了用户那一轮对话,还会自己发「压缩摘要」这类辅助请求;网关自己还有
+ * 图像桥解析。这些请求全部经同一个 adapter 出站,只是带了
  * `purpose` 标记(见 `llm-types.ts` 的 `DshGenerateOptions.purpose`)。
  *
  * 口径(2026-11-14 用户定案):
@@ -11,21 +11,24 @@
  * - 每个用途**一个独立设置项**,值是 as-one 的抽象模型名(聚合模型);
  * - 配了但库里没有该模型 → 回落原模型并告警(半个重路由比没有更糟:
  *   会话号 / 图片占位都按"重路由"处理了,模型却没换,排查时会误以为是模型问题)。
+ * - **2026-12-29 用户定案:会话标题(`purpose:"session-title"`)不再重路由** ——
+ *   DSH 新版设置页自带「辅助模型」(默认辅助模型,会话标题/自动审查等任务都走它),
+ *   as-one 这条车道重复且误导(设置页里配的是 as-one 模型,DSH 侧却另有默认)。
+ *   旧库值 `route.session_title` **不删、自然失效**(下面「未列出的 purpose
+ *   一律不重路由」的语义兜住)。
  *
  * 为什么是设置项而不是常量:这几个车道的成本/能力差异完全取决于用户自己的
  * 模型库(免费额度、视觉能力、窗口大小),写死等于替用户做了一次不可撤销的选择。
  */
 
 /** 宿主 / 网关已经接线的辅助请求用途。 */
-export type ReroutePurpose = "compaction" | "vision" | "session-title";
+export type ReroutePurpose = "compaction" | "vision";
 
 export interface RerouteSettings {
   /** 压缩摘要(`purpose: "compaction"`):会被分块再摘要,窗口可以小于主模型。 */
   compact?: string;
   /** 图像桥解析:必须真的能看图,否则解析必然失败。 */
   vision?: string;
-  /** 会话标题(`purpose: "session-title"`):短请求,适合最便宜的那条车道。 */
-  sessionTitle?: string;
 }
 
 /**
@@ -35,7 +38,6 @@ export interface RerouteSettings {
 const PURPOSE_TO_KEY: Record<string, keyof RerouteSettings> = {
   compaction: "compact",
   vision: "vision",
-  "session-title": "sessionTitle",
 };
 
 /**
@@ -47,7 +49,6 @@ const PURPOSE_TO_KEY: Record<string, keyof RerouteSettings> = {
 export const REROUTE_SETTING_KEYS: Record<keyof RerouteSettings, string> = {
   compact: "route.compact",
   vision: "route.vision",
-  sessionTitle: "route.session_title",
 };
 
 /** 读设置的最小契约(装配层传 `setting` 表的读口)。 */
@@ -74,7 +75,6 @@ export function rerouteSettingsFrom(getSetting: SettingReader | undefined): Rero
 const KEY_ALIASES: Record<keyof RerouteSettings, string[]> = {
   compact: ["compact", "compaction"],
   vision: ["vision", "imageParse", "image-parse", "image_parse"],
-  sessionTitle: ["sessionTitle", "session-title", "session_title", "title"],
 };
 
 const EMPTY: RerouteSettings = {};

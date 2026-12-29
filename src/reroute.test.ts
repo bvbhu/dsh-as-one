@@ -1,12 +1,14 @@
 /**
  * 重路由设置的单测。
  *
- * 这里钉死三件事,少一件都会让「默认没有重路由」这个定案悄悄失效:
+ * 钉死四件事,少一件都会让「默认没有重路由」这个定案悄悄失效:
  * 1. **没配 = 不重路由** —— 同一个 `purpose` 在没有设置时,模型 / 会话号 / 工具
  *    必须与客户端给的**逐字相同**(以前是写死 `free` 的,回归即变红);
  * 2. 配了之后,辅助请求要换模型、隔离会话号、丢掉工具、图片只留可寻址占位;
  * 3. 配了但库里没有这个模型 → **整体回落**成不重路由(不能出现"会话号换了、
- *    模型没换"的半个重路由)。
+ *    模型没换"的半个重路由);
+ * 4. **2026-12-29 用户定案:会话标题不再重路由** —— `purpose:"session-title"`
+ *    一律按原模型走,即使设置表里残留 `route.session_title`(自然失效,不删库)。
  */
 
 import { describe, expect, it } from "vitest";
@@ -120,7 +122,7 @@ describe("normalizeReroutes", () => {
     expect(normalizeReroutes(null)).toEqual({});
     expect(normalizeReroutes("free")).toEqual({});
     expect(normalizeReroutes(["free"])).toEqual({});
-    expect(normalizeReroutes({ compact: 123, vision: null, sessionTitle: [] })).toEqual({});
+    expect(normalizeReroutes({ compact: 123, vision: null })).toEqual({});
   });
 
   it("去空白、忽略空串、接受 kebab / snake 别名", () => {
@@ -128,9 +130,12 @@ describe("normalizeReroutes", () => {
       normalizeReroutes({
         compact: "  free  ",
         "image-parse": "vision-a",
-        "session-title": "cheap",
       }),
-    ).toEqual({ compact: "free", vision: "vision-a", sessionTitle: "cheap" });
+    ).toEqual({ compact: "free", vision: "vision-a" });
+    // 2026-12-29:session-title 键不再被 normalizeReroutes 接受(自然忽略)。
+    expect(
+      normalizeReroutes({ compact: "free", "session-title": "cheap", session_title: "cheap2" }),
+    ).toEqual({ compact: "free" });
     expect(normalizeReroutes({ compact: "   " })).toEqual({});
   });
 
@@ -145,7 +150,8 @@ describe("rerouteSettingsFrom", () => {
     const table: Record<string, string | null> = {
       "route.compact": " free ",
       "route.vision": "",
-      "route.session_title": null,
+      // 2026-12-29:旧库值仍在表里也不读(自然失效) —— 断言它**不影响**结果。
+      "route.session_title": "cheap",
     };
     expect(rerouteSettingsFrom((k) => table[k] ?? null)).toEqual({ compact: "free" });
   });
@@ -157,12 +163,11 @@ describe("rerouteSettingsFrom", () => {
 });
 
 describe("rerouteModel", () => {
-  const routes = { compact: "free", vision: "vis", sessionTitle: "cheap" };
+  const routes = { compact: "free", vision: "vis" };
 
   it("按 purpose 取对应的设置项", () => {
     expect(rerouteModel(routes, "compaction")).toBe("free");
     expect(rerouteModel(routes, "vision")).toBe("vis");
-    expect(rerouteModel(routes, "session-title")).toBe("cheap");
   });
 
   it("没配 / 认不出的 purpose → 不重路由", () => {
@@ -171,6 +176,9 @@ describe("rerouteModel", () => {
     expect(rerouteModel(routes, undefined)).toBeUndefined();
     // 宿主以后新增的用途:不认就是不换模型。
     expect(rerouteModel(routes, "some-future-purpose")).toBeUndefined();
+    // 2026-12-29 定案:会话标题**永远不重路由**(DSH 自带「辅助模型」)。
+    expect(rerouteModel(routes, "session-title")).toBeUndefined();
+    expect(rerouteModel({ sessionTitle: "cheap" } as unknown as RerouteSettings, "session-title")).toBeUndefined();
     expect(rerouteModel({ compact: "  " }, "compaction")).toBeUndefined();
   });
 });
@@ -192,11 +200,12 @@ describe("AsOneLlmAdapter 重路由", () => {
       } as unknown as AsOneRuntime,
       { reroutes: () => current },
     );
-    await drain(live.stream(options("session-title")));
+    await drain(live.stream(options("compaction")));
     expect(captured.stream[0]?.model).toBe("auto");
-    current = { sessionTitle: "free" };
-    await drain(live.stream(options("session-title")));
-    expect(captured.stream[1]?.model).toBe("free");
+    current = { compact: "free" };
+    await drain(live.stream(options("compaction")));
+    // 压缩摘要重路由走**分块 complete**(不是普通流)—— 断言切到 free 车道。
+    expect(captured.complete[0]?.model).toBe("free");
   });
 
   it("默认(未配置):purpose 不改变任何东西", async () => {
@@ -230,13 +239,14 @@ describe("AsOneLlmAdapter 重路由", () => {
     expect(body).not.toContain("base64");
   });
 
-  it("配了 sessionTitle:会话标题切车道,但仍是普通流(不分块)", async () => {
+  it("会话标题不再重路由:即便注入 sessionTitle 设置也按原模型走(2026-12-29 定案)", async () => {
     const { adapter, captured } = fixture();
-    await drain(adapter({ sessionTitle: "free" }).stream(options("session-title")));
+    // 注入的是旧形状(含 sessionTitle)—— adapter 侧不认,请求逐字按原模型走。
+    await drain(adapter({ sessionTitle: "free" } as unknown as RerouteSettings).stream(options("session-title")));
     const req = captured.stream[0];
-    expect(req?.model).toBe("free");
-    expect(req?.extra?.session_id).toBe("s1:session-title");
-    expect(req?.tools).toBeUndefined();
+    expect(req?.model).toBe("auto");
+    expect(req?.extra?.session_id).toBe("s1");
+    expect(req?.tools?.length).toBe(1);
     expect(captured.complete).toHaveLength(0);
   });
 

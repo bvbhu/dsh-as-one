@@ -2147,10 +2147,7 @@ body {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 14px 32px;
 }
-/* 长文本输入(可重试错误码等):与标签同一行,但输入框撑满剩余宽度。 */
-.kv-grid .v > .input.wideInput {
-  width: 100%;
-}
+
 /* 桌面常规字段保留紧凑输入框；长枚举/候选改为自适应宽度并设 420px 上限，
    避免「提示音 done 完成音 (opencode bip-bop)」这类完整标签被 180px 压缩。 */
 .kv-grid .v > .input,
@@ -2159,15 +2156,14 @@ body {
   max-width: 420px;
   box-sizing: border-box;
 }
-/* 独占整行的 wide 字段(可重试错误码等):输入框必须撑满整行。
- * ⚠️ 必须写在 180px 规则**之后**且保持更高特异性,否则同优先级下被覆盖。 */
-.kv-grid .v.kv-wide > .input,
-.kv-grid .v.kv-wide > .selectInput {
-  width: 100%;
+
+/* 窄数字输入(2026-12-29 EditHere:「会话粘性时长(秒)」收窄到 120px ——
+ * 它只是秒数,撑满整行既浪费又与同行下拉不对齐;宽度容纳 0–86400 即可。 */
+.kv-grid .v > .input.narrowInput {
+  width: 120px;
+  max-width: 120px;
 }
-.kv-wide {
-  grid-column: 1 / -1;
-}
+
 .setting-check {
   display: inline-flex;
   align-items: center;
@@ -2280,23 +2276,7 @@ body {
  * 用户 2026-11:「不同的项目不分列,同一组条目尽量利用横向空间」。
  * 所以这里**不做多列分组**(那张 settingColumns 已删),每条字段仍是一行
  * 「标签左 / 控件右」,但控件占满可用宽度 —— 右半边不再留空。 */
-/* 同一行控件**右端也对齐**:输入框一律占满剩余宽度,单位贴右。 */
-.kv-wide-grid .v > .input,
-.kv-wide-grid .v > .selectInput {
-  width: 100%;
-  max-width: none;
-}
-.kv-wide-grid .v > .setting-input-unit {
-  width: 100%;
-  max-width: none;
-}
-.kv-wide-grid .v > .setting-input-unit > .input {
-  flex: 1;
-  max-width: none;
-}
-.kv-wide-grid {
-  gap: 8px 16px;
-}
+
 /* 冷却行:供应商 + 分钟 + 删除,横排。
  *
  * 两行(聚合模型成员冷却 / 供应商级冷却)必须**同构**:
@@ -3950,12 +3930,24 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 /* 设置项的 help 说明(2026-12-15「所有策略可见化」)——
  * 直接显示在控件下方(不只靠 hover):用户要「看得见」的策略语义。
  * 挂在 .kv-grid .v 里(与控件同一格),宽度跟着控件列走。 */
+/* 设置项的 help 说明(2026-12-15「所有策略可见化」)——
+ * 直接显示在控件下方(不只靠 hover):用户要「看得见」的策略语义。
+ * 挂在 .kv-grid .v 里(与控件同一格)。 */
 .field-help {
   display: block;
   margin-top: 4px;
   color: var(--text-soft);
   font-size: 11px;
   line-height: 1.55;
+}
+/* 2026-12-29 EditHere:.kv-grid .v 是 flex 且默认不换行 —— 带 help 的行
+ * 里说明会挤在控件右边。允许换行 + 说明独占整行(缩进到控件列),
+ * 只影响带 .field-help 的行,其它行(控件+单位)不受影响。 */
+.kv-grid .v:has(> .field-help) {
+  flex-wrap: wrap;
+}
+.kv-grid .v > .field-help {
+  flex-basis: 100%;
 }
 
 .chan-banner { margin: 0 0 8px; padding: 7px 10px; border-radius: 6px; font-size: 12px; }

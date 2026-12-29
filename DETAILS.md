@@ -58,14 +58,17 @@ dsh plugin --profile <name> add github:bvbhu/dsh-as-one#main
 
 ## 重路由
 
-压缩摘要、图像解析、会话标题这三类请求由宿主/网关自己发起，带 `purpose` 标记。
+压缩摘要、图像解析这两类请求由宿主/网关自己发起，带 `purpose` 标记。
 默认不重路由 —— 它们跟着客户端选的模型走。需要时在「设置」页填目标模型：
 
 | 设置项 | 作用 | 默认 |
 |---|---|---|
 | `route.compact` | `purpose: "compaction"`（分块再摘要） | 空 = 不重路由 |
 | `route.vision` | 图像桥解析（必须真的能看图） | 空 = 不做图像桥 |
-| `route.session_title` | `purpose: "session-title"` | 空 = 不重路由 |
+
+会话标题（`purpose: "session-title"`）2026-12-29 起**不再重路由** ——
+DSH 设置页自带「辅助模型」（默认辅助模型，会话标题/自动审查等任务都走它），
+as-one 不再重复提供；旧库值自然失效（不读、不删）。
 
 - 值 = as-one 里的**抽象模型名**（聚合模型名），例如 `free`。
 - 重路由的请求会**隔离会话号**（`<sid>:<purpose>`）、**不带工具**、图片只留
