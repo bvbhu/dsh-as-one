@@ -95,7 +95,7 @@ function repoHead() {
 }
 
 function remoteHead() {
-  return git(REPO, ["ls-remote", "origin", "refs/heads/dsh-as-one"]).split(/\s+/)[0];
+  return git(REPO, ["ls-remote", "origin", "refs/heads/main"]).split(/\s+/)[0];
 }
 
 function ensureRepoReady() {
@@ -125,7 +125,7 @@ function ensureRepoReady() {
   if (branch !== "main") {
     abort(
       "not-main",
-      `✗ 当前分支是 ${branch}，脚本要求 main（远程安装源是 main:dsh-as-one）。`,
+      `✗ 当前分支是 ${branch}，脚本要求 main（远程安装源是 bvbhu/dsh-as-one#main）。`,
     );
   }
   say(`仓库 HEAD：${repoHead()}`);
@@ -179,9 +179,9 @@ function pushAndVerify() {
     abort("remote-head-failed", `✗ 读远程头失败：${err.message}`);
   }
   if (remote !== local) {
-    say(`推送 ${local} → origin/dsh-as-one …`);
+    say(`推送 ${local} → origin/main …`);
     try {
-      git(REPO, ["push", "origin", "main:dsh-as-one"]);
+    git(REPO, ["push", "origin", "main"]);
     } catch (err) {
       abort("push-failed", `✗ 推送失败：${err.message}`);
     }

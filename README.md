@@ -5,5 +5,5 @@
 ## 安装
 
 ```sh
-dsh plugin --profile <name> add github:bvbhu/dsh-test-plugins#dsh-as-one
+dsh plugin --profile <name> add github:bvbhu/dsh-as-one#main
 ```

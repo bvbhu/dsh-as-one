@@ -5,7 +5,7 @@
 项目介绍、架构与常用命令见 [docs/project-overview.md](docs/project-overview.md)；本文件只保留约束与会话工作方式。
 
 > **安装硬约束（用户 2026-11-29 定案）**：as-one **只从远程（GitHub）安装和更新**，
-> 远程源是 `github:bvbhu/dsh-test-plugins#dsh-as-one`，**不链接到开发目录**。
+> 远程源是 `github:bvbhu/dsh-as-one#main`，**不链接到开发目录**。
 > 任何本地开发目录路径都不应成为 DSH profile 中 as-one 的加载源；不要在 DSH 界面里对
 > as-one 点会导致「物化本地开发目录」的 enable/重装操作。根因：DSH enable 把符号链接
 > 物化成真实目录，复制 `D:\projects\as-one\node_modules\.pnpm` 的坏符号链接，

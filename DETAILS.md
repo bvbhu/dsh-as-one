@@ -10,7 +10,7 @@
 ## 安装
 
 ```sh
-dsh plugin --profile <name> add github:bvbhu/dsh-test-plugins#dsh-as-one
+dsh plugin --profile <name> add github:bvbhu/dsh-as-one#main
 ```
 
 安装与更新**只走该远程源**，不链接开发目录（硬约束与根因见仓库根 `AGENTS.md`，开发文档不随包分发）。
