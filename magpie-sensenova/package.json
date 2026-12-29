@@ -1,0 +1,26 @@
+{
+  "name": "magpie-sensenova",
+  "version": "0.1.0",
+  "description": "SenseNova 的 magpie 插件：复用 as-one 原生 wire（token.sensenova.cn/v1/chat/completions + Bearer api_key），自带 JWT 续期/密码重登与 pool-usage 额度探测。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "sensenova",
+    "sensecore"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  }
+}
