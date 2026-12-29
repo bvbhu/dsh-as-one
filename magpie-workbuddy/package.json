@@ -1,0 +1,44 @@
+{
+  "name": "magpie-workbuddy",
+  "version": "0.1.0",
+  "description": "WorkBuddy 的独立 magpie 插件：从 as-one 内置 workbuddy 插件迁移，零 @as-one/core 依赖。provider id 为 workbuddy（不变），支持 cn/global 双区，含聊天身份头、出站提示词改写（11128 指纹）、扫码登录、额度探针与每日签到。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "src",
+    "tests",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "workbuddy",
+    "tencent",
+    "codebuddy",
+    "cn",
+    "global"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "magpie": {
+    "name": "WorkBuddy",
+    "providers": {
+      "workbuddy": {
+        "id": "workbuddy",
+        "name": "WorkBuddy",
+        "api": "https://copilot.tencent.com",
+        "npm": "@ai-sdk/openai-compatible",
+        "dialect": "chat"
+      }
+    }
+  }
+}
