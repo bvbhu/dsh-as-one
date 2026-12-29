@@ -1,0 +1,15 @@
+{
+  "name": "magpie-workbuddy-ai",
+  "version": "0.1.0",
+  "description": "WorkBuddy 国际版 provider（workbuddy-ai）薄包装，仅导出国际版工厂，隔离国内 workbuddy。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": ["index.mjs"],
+  "license": "MIT",
+  "engines": { "node": ">=22.19.0" },
+  "magpie": {
+    "name": "WorkBuddy AI",
+    "providers": { "workbuddy-ai": { "id": "workbuddy-ai", "name": "WorkBuddy AI" } }
+  }
+}
