@@ -1,0 +1,35 @@
+{
+  "name": "magpie-minimax",
+  "version": "0.1.0",
+  "description": "MiniMax 的独立 magpie 插件：聊天（Anthropic Messages 端点）、设备码登录、额度、签到。由 as-one 内置 minimax 插件迁移，零 @as-one/core 依赖。",
+  "type": "module",
+  "main": "./index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "opencode",
+    "minimax"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "magpie": {
+    "name": "MiniMax",
+    "providers": {
+      "minimax": {
+        "id": "minimax",
+        "name": "MiniMax"
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test tests/plugin.test.mjs"
+  }
+}
