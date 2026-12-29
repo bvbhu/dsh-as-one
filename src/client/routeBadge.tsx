@@ -163,7 +163,7 @@ export function AsOneCurrentModelBadge(
     }
     let cancelled = false;
     const load = (): void => {
-      void fetchSessionCurrentRoute(sid, model)
+      void fetchSessionCurrentRoute(sid, model, compacting)
         .then((next) => {
           if (!cancelled) setRoute(next);
         })
@@ -178,7 +178,7 @@ export function AsOneCurrentModelBadge(
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [sid, model, mine]);
+  }, [sid, model, mine, compacting]);
 
   // 别家 provider 当值 → 不画(不抢 dsh-connect 的地盘);查不到 → 不画。
   if (!mine || route === null) return null;

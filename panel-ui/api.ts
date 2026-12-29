@@ -328,11 +328,12 @@ export function createPanelApi(): PanelRendererApi {
     async getRuntime() {
       return call<RuntimeSnapshot>("getRuntime");
     },
-    async getSessionCurrentRoute(sessionId: string, model?: string) {
+    async getSessionCurrentRoute(sessionId: string, model?: string, compacting?: boolean) {
       return call<SessionCurrentRoute | null>(
         "getSessionCurrentRoute",
         sessionId,
         ...(model === undefined ? [] : [model]),
+        ...(compacting === undefined ? [] : [compacting]),
       );
     },
     // 重启网关:唯一入口是托盘菜单,面板不再提供(用户定案 m03639)

@@ -1692,6 +1692,7 @@ export interface RendererApi {
   getSessionCurrentRoute(
     sessionId: string,
     model?: string,
+    compacting?: boolean,
   ): Promise<SessionCurrentRoute | null>;
   /**
    * 重启网关入口**只保留给托盘菜单**(用户定案 m03639),面板不暴露该方法。
