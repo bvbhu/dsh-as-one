@@ -12,6 +12,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { CredentialVault } from "@as-one/core/src/config/credentials.js";
+import { isExpiredCredentialRaw } from "@as-one/core/src/config/credentials.js";
 import type { MinimaxAccount } from "@as-one/core/src/connectors/minimax-signin.js";
 
 const refreshMock = vi.hoisted(() => vi.fn());
@@ -24,9 +25,12 @@ vi.mock("@as-one/core/src/connectors/minimax-signin.js", async (importOriginal) 
   };
 });
 
-const { renewMinimaxAccount, minimaxAccountFor, resetMinimaxRenewInflight } = await import(
-  "./minimax-renew.js"
-);
+const {
+  renewMinimaxAccount,
+  refreshMinimaxShared,
+  minimaxAccountFor,
+  resetMinimaxRenewInflight,
+} = await import("./minimax-renew.js");
 
 /**
  * 轮换时可能带上的载荷字段。
@@ -38,6 +42,7 @@ interface RotatePayload {
   secret?: string;
   refreshSecret?: string;
   expiresAt?: number;
+  rawPatch?: Record<string, unknown>;
 }
 
 /** 最小可用的 vault 替身:只实现被测代码用到的方法。 */
@@ -46,23 +51,38 @@ function makeVault(init: {
   refreshSecret?: string | null;
   raw?: Record<string, unknown>;
 }) {
+  const store = {
+    username: "u1",
+    secret: init.secret ?? "old-token",
+    refreshSecret: init.refreshSecret === undefined ? "old-refresh" : init.refreshSecret,
+    expiresAt: null as number | null,
+    raw: init.raw ?? { region: "cn", kind: "oauth" },
+  };
   const rotate = vi.fn(
-    async (_provider: string, _username: string, _payload: RotatePayload): Promise<void> => undefined,
+    async (_provider: string, _username: string, payload: RotatePayload): Promise<void> => {
+      // task-118:让 rotate **真的落到内存 store**,测试才能断言「刷新成功后
+      // raw.signIn 被清掉」这类跨调用状态(纯 vi.fn 记录调用参数做不到)。
+      if (payload.secret !== undefined) store.secret = payload.secret;
+      if (payload.refreshSecret !== undefined) store.refreshSecret = payload.refreshSecret;
+      if (payload.expiresAt !== undefined) store.expiresAt = payload.expiresAt;
+      if (payload.rawPatch !== undefined) Object.assign(store.raw, payload.rawPatch);
+    },
   );
   const vault = {
     get: vi.fn(async () => ({
-      username: "u1",
-      secret: init.secret ?? "old-token",
-      refreshSecret: init.refreshSecret === undefined ? "old-refresh" : init.refreshSecret,
-      raw: init.raw ?? { region: "cn", kind: "oauth" },
+      username: store.username,
+      secret: store.secret,
+      refreshSecret: store.refreshSecret,
+      expiresAt: store.expiresAt,
+      raw: store.raw,
     })),
-    secret: vi.fn(async () => init.secret ?? "old-token"),
+    secret: vi.fn(async () => store.secret),
     rotate,
     list: vi.fn(async () => []),
     remove: vi.fn(async () => undefined),
     put: vi.fn(async () => undefined),
   } as unknown as CredentialVault & { rotate: typeof rotate };
-  return { vault, rotate };
+  return { vault, rotate, rawOf: () => store.raw };
 }
 
 const ACCOUNT: MinimaxAccount = {
@@ -129,8 +149,94 @@ describe("renewMinimaxAccount", () => {
     expect(refreshMock).toHaveBeenCalledTimes(1);
     resolveIt!({ accessToken: "t2", refreshToken: "r2", expiresInSec: 100 });
     const [ra, rb] = await Promise.all([a, b]);
-    expect(ra).toBe(rb); // 同一个 Promise 的结果
+    // task-118:两条入口共用同一把锁、同一份结果 —— 委托结构下各自重建
+    // MinimaxAccount 对象,故比 token 而不是比对象引用(意图仍是「同一结果」)。
+    expect(ra?.token).toBe(rb?.token);
+    expect(ra?.token).toBe("t2");
     expect(rotate).toHaveBeenCalledTimes(1);
+  });
+
+  it("task-118:401 续期与面板刷新并发/顺序触发同一账号 ⇒ 上游只打一次,两边都拿到新令牌", async () => {
+    resetMinimaxRenewInflight();
+    refreshMock.mockReset();
+    let resolveIt: ((v: unknown) => void) | null = null;
+    refreshMock.mockImplementation(() => new Promise((r) => { resolveIt = r; }));
+    const { vault, rotate } = makeVault({});
+    const deps = { vault, provider: "minimax", username: "u1" };
+    // A(401 自动续期)与 B(面板刷新)同时进来。
+    const a = renewMinimaxAccount(ACCOUNT, deps);
+    const b = refreshMinimaxShared(
+      { secret: "old-token", refreshSecret: "old-refresh", raw: { region: "cn" } },
+      deps,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(refreshMock).toHaveBeenCalledTimes(1); // 共享单飞:只打一次上游
+    resolveIt!({ accessToken: "panel-token", refreshToken: "panel-refresh", expiresInSec: 43200 });
+    const [ra, rb] = await Promise.all([a, b]);
+    expect((ra as { token: string }).token).toBe("panel-token"); // A 也拿到新令牌
+    expect(rb.accessToken).toBe("panel-token"); // B 同样
+    expect(rotate).toHaveBeenCalledTimes(1); // 写库只在锁内发生一次
+  });
+
+  it("task-118:刷新成功后 raw.signIn 被清掉(死号复活;调度 isExpiredCredentialRaw 不再判死)", async () => {
+    resetMinimaxRenewInflight();
+    refreshMock.mockReset();
+    refreshMock.mockResolvedValue({ accessToken: "new-token", refreshToken: "new-refresh", expiresInSec: 43200 });
+    const { vault, rotate, rawOf } = makeVault({ raw: { region: "cn", signIn: "expired" } });
+    // 手动口径(allowExpired=true):显式刷新允许再试,成功即清标记。
+    await refreshMinimaxShared(
+      { secret: "old-token", refreshSecret: "old-refresh", raw: { region: "cn", signIn: "expired" } },
+      { vault, provider: "minimax", username: "u1" },
+      { allowExpired: true },
+    );
+    const raw = rawOf();
+    expect(raw.signIn).toBe("kept"); // expired → kept(非死号值)
+    expect(isExpiredCredentialRaw(JSON.stringify(raw))).toBe(false);
+    expect(rotate).toHaveBeenCalledTimes(1);
+    expect(rotate.mock.calls[0][2]?.rawPatch).toEqual({ signIn: "kept" });
+  });
+
+  it("task-118:401 路径(allowExpired=false)遇死号时抛「已标记失效」文案,且与真实拒绝文案可区分", async () => {
+    resetMinimaxRenewInflight();
+    refreshMock.mockReset();
+    const { vault } = makeVault({ raw: { region: "cn", signIn: "expired" } });
+    let guardMsg = "";
+    try {
+      await refreshMinimaxShared(
+        { secret: "old-token", refreshSecret: "old-refresh", raw: { region: "cn", signIn: "expired" } },
+        { vault, provider: "minimax", username: "u1" },
+      );
+    } catch (err) {
+      guardMsg = err instanceof Error ? err.message : String(err);
+    }
+    // 口径:「已标记失效、不再尝试续期」—— 明确说**没打上游**。
+    expect(guardMsg).toContain("已标记失效");
+    expect(guardMsg).toContain("不再尝试续期");
+    expect(guardMsg).toContain("重新授权");
+    expect(refreshMock).not.toHaveBeenCalled();
+    // 与真实拒绝分支(带上游 detail + 「自动续期失败」)可区分。
+    expect(guardMsg).not.toContain("自动续期失败");
+  });
+
+  it("task-118:真实拒绝分支文案带上游原因(与 guard 分支可区分)", async () => {
+    resetMinimaxRenewInflight();
+    refreshMock.mockReset();
+    refreshMock.mockRejectedValue(
+      new Error("minimax 续期被拒(HTTP 400): this refresh token can no longer be used, start a new authorization"),
+    );
+    const { vault } = makeVault({});
+    let realMsg = "";
+    try {
+      await refreshMinimaxShared(
+        { secret: "old-token", refreshSecret: "old-refresh", raw: { region: "cn" } },
+        { vault, provider: "minimax", username: "u1" },
+      );
+    } catch (err) {
+      realMsg = err instanceof Error ? err.message : String(err);
+    }
+    expect(realMsg).toContain("自动续期失败");
+    expect(realMsg).toContain("this refresh token can no longer be used"); // 上游原文
+    expect(realMsg).not.toContain("已标记失效");
   });
 
   it("上游拒绝续期:抛出带原因和重新授权指引的错误;revoked 判据命中时写死号标记(不换 token)", async () => {
@@ -187,9 +293,11 @@ describe("minimaxAccountFor", () => {
     resetMinimaxRenewInflight();
     refreshMock.mockReset();
     const { vault, rotate } = makeVault({ raw: { region: "cn", signIn: "expired" } });
+    // task-118(D):guard 文案是「已标记失效、不再尝试续期」口径 —— 明确说
+    // 没打上游,不再是「refresh_token 已作废」这种像上游刚拒绝的说法。
     await expect(
       renewMinimaxAccount(ACCOUNT, { vault, provider: "minimax", username: "u1" }),
-    ).rejects.toThrow(/需重新授权/);
+    ).rejects.toThrow(/已标记失效.*不再尝试续期|不再尝试续期/);
     expect(refreshMock).not.toHaveBeenCalled();
     expect(rotate).not.toHaveBeenCalled();
   });

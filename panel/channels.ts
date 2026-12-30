@@ -54,7 +54,7 @@ import {
   minimaxSigninClaim,
   minimaxSigninStatus,
 } from "@as-one/core/src/connectors/minimax-signin.js";
-import { minimaxAccountFor } from "./minimax-renew.js";
+import { minimaxAccountFor, refreshMinimaxShared } from "./minimax-renew.js";
 import { expiresAtSecOfMs } from "./adopt-fields.js";
 import {
   CODEARTS_IDE_CONFLICT_CODE,
@@ -84,7 +84,6 @@ import {
   refreshSupported,
   refreshTraeToken,
   refreshWorkbuddyToken,
-  refreshMinimaxToken,
   strOf,
 } from "./refresh.js";
 import type { RefreshOutcome } from "./refresh.js";
@@ -1250,6 +1249,7 @@ export function createChannelsDomain(
     index: number,
     cred: Credential,
     confirm: boolean,
+    opts: { allowExpired?: boolean } = {},
   ): Promise<RefreshAccountRow> => {
     const base = refreshRowBase(index, cred);
     if (!cred.secret) {
@@ -1269,38 +1269,55 @@ export function createChannelsDomain(
     }
     const oldFp = fingerprint(cred.secret);
     let outcome: RefreshOutcome;
+    // task-118(2026-12-30):minimax 走**共享刷新入口** `refreshMinimaxShared`
+    // (与 401 自动续期同一把 `provider/username` 单飞锁)—— 旧实现直调
+    // `refreshMinimaxToken`,与 401 路径各按各的键单飞,并发时同一一次性
+    // refresh_token 被用两次,输的一方拿到 invalid_grant。共享入口在锁内
+    // 完成「读凭据 → 上游 → 写回」,写回含清死号标记(raw.signIn=kept),
+    // 故 minimax 分支**不再**走下面的 vault.rotate(避免二次写库)。
+    let savedByShared = false;
     try {
-      outcome = pid === "trae"
-        ? await refreshTraeToken(cred)
-        : pid === "minimax"
-          ? await refreshMinimaxToken(cred)
-          : await refreshWorkbuddyToken(cred);
+      if (pid === "minimax") {
+        outcome = await refreshMinimaxShared(
+          { secret: cred.secret, refreshSecret: cred.refreshSecret, raw: cred.raw },
+          { vault: ctx.vault, provider: pid, username: cred.username },
+          // 手动 refresh_run 允许对已标记死号的账号显式再试一次(成功即清标记
+          // 复活);自动 tick 遇死号在 autoRefreshTick 层已跳过,不会到这里。
+          { allowExpired: opts.allowExpired },
+        );
+        savedByShared = true;
+      } else {
+        outcome = pid === "trae" ? await refreshTraeToken(cred) : await refreshWorkbuddyToken(cred);
+      }
     } catch (err) {
       const msg = err instanceof Error ? `${err.constructor.name}: ${err.message}` : String(err);
       return { ...base, status: "failed", old_token_fp: oldFp, message: msg.slice(0, 300) };
     }
     // 写回 vault(镜像 save_tokens:secret 立即覆盖;refreshSecret 仅新值覆盖;
     // expires_at 秒;trae solo 的 device_keypair 经 raw 写回)。
+    // minimax 由共享入口在锁内写回(savedByShared),这里只处理 trae/workbuddy。
     let saved = true;
     let saveError = "";
-    try {
-      const expiresSec = typeof outcome.expiresAtMs === "number" && Number.isFinite(outcome.expiresAtMs)
-        ? outcome.expiresAtMs / 1000
-        : undefined;
-      await ctx.vault.rotate(pid, cred.username, {
-        secret: outcome.accessToken,
-        refreshSecret: outcome.refreshToken,
-        expiresAt: expiresSec,
-      });
-      if (outcome.extra && Object.keys(outcome.extra).length > 0) {
-        const updated = await ctx.vault.get(pid, cred.username);
-        if (updated) {
-          await ctx.vault.put({ provider: pid, username: cred.username, raw: { ...updated.raw, ...outcome.extra } });
+    if (!savedByShared) {
+      try {
+        const expiresSec = typeof outcome.expiresAtMs === "number" && Number.isFinite(outcome.expiresAtMs)
+          ? outcome.expiresAtMs / 1000
+          : undefined;
+        await ctx.vault.rotate(pid, cred.username, {
+          secret: outcome.accessToken,
+          refreshSecret: outcome.refreshToken,
+          expiresAt: expiresSec,
+        });
+        if (outcome.extra && Object.keys(outcome.extra).length > 0) {
+          const updated = await ctx.vault.get(pid, cred.username);
+          if (updated) {
+            await ctx.vault.put({ provider: pid, username: cred.username, raw: { ...updated.raw, ...outcome.extra } });
+          }
         }
+      } catch (err) {
+        saved = false;
+        saveError = err instanceof Error ? `${err.constructor.name}: ${err.message}` : String(err);
       }
-    } catch (err) {
-      saved = false;
-      saveError = err instanceof Error ? `${err.constructor.name}: ${err.message}` : String(err);
     }
     const status = saved ? "refreshed" : "refreshed_unsaved";
     const messages = saved
@@ -1347,7 +1364,9 @@ export function createChannelsDomain(
       : accounts.filter((a) => a.index === onlyIndex);
     const rows: RefreshAccountRow[] = [];
     for (const t of targets) {
-      rows.push(await refreshOne(pid, t.index, t.cred, confirm));
+      // 手动 refresh_run:用户显式要求刷新,允许对已标记死号的账号再试一次
+      // (成功即清标记复活,task-118 B/C)。
+      rows.push(await refreshOne(pid, t.index, t.cred, confirm, { allowExpired: true }));
     }
     const elapsedS = Math.round((Date.now() - startedAt) / 100) / 10;
     const refreshed = rows.filter((r) => r.status === "refreshed" || r.status === "refreshed_unsaved").length;
@@ -1401,6 +1420,10 @@ export function createChannelsDomain(
         // 到期判据与 refreshRowBase 同源（needs_refresh）；无 refreshSecret 的
         // 账号自动刷新救不了（refreshOne 会 skipped），跳过省一次 vault.get。
         if (!cred.refreshSecret) continue;
+        // task-118(2026-12-30)：已确证死号（raw.signIn="expired"）**不再打上游** ——
+        // refresh_token 已被上游确定作废，每 10 分钟送一次只产生错误日志；手动
+        // refresh_run 仍可显式刷新（成功清标记复活，见 refreshMinimaxShared）。
+        if (cred.raw?.signIn === "expired") continue;
         const base = refreshRowBase(index, cred);
         if (!base.needs_refresh) continue;
         const key = `${pid}:${index}`;
@@ -1413,7 +1436,7 @@ export function createChannelsDomain(
           }
           continue;
         }
-        const p = refreshOne(pid, index, cred, true).catch((err) => ({
+        const p = refreshOne(pid, index, cred, true, { allowExpired: false }).catch((err) => ({
           ...refreshRowBase(index, cred),
           status: "failed" as const,
           message: `自动刷新异常:${errTextOf(err)}`,

@@ -326,6 +326,12 @@ export async function refreshWorkbuddyToken(cred: RefreshCred): Promise<RefreshO
 /**
  * minimax 刷新(国内/国际账号服务 `/oauth2/token`)。
  *
+ * ⚠️ task-118(2026-12-30):生产代码里 minimax 刷新**不再**走本函数 ——
+ * `channels.ts` 的 `refreshOne` 已改走 `minimax-renew.ts` 的共享入口
+ * `refreshMinimaxShared`(与 401 自动续期同一把 `provider/username` 单飞锁,
+ * 锁内完成读→刷→写并清死号标记)。本函数保留仅供兼容/直接测试,勿再接生产路径,
+ * 否则双路径竞态回归(同一一次性 refresh_token 被两条路径各打一次上游)。
+ *
  * 与 trae/workbuddy 不同,它**只有一条路**:refresh_token 表单换令牌。区域从 raw
  * 里取(`cn` → account.minimax.cn,其余 → account.minimax.io);上游轮换 refresh_token
  * 时就写回新的,没给就保留旧的(旧的在被真正吊销前一直可用)。
