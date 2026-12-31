@@ -25,6 +25,12 @@ import { browserTaskTool } from "./tool.js";
 import { apply, inject as rowInject, name as rowName } from "../browser-task-row.js";
 import { SETTING_FIELDS } from "../../panel/constants.js";
 
+const runImageSearchMock = vi.hoisted(() => vi.fn());
+vi.mock("./image/runner.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./image/runner.js")>();
+  return { ...actual, runImageSearch: runImageSearchMock };
+});
+
 const tempDirs: string[] = [];
 function makeTemp(): string {
   const dir = mkdtempSync(join(tmpdir(), "as-one-browser-p1-"));
@@ -243,18 +249,40 @@ describe("prompt / screenshots / tool / 行注册", () => {
     expect(String(risky.summary)).toContain("拒绝自动点击高风险元素");
   });
 
-  it("P1 传入图片时明确返回桩失败（图搜 P3 接入，不假称已搜）", async () => {
+  it("P3 传入图片：决策模型判为图搜任务 → 走图搜 runner 并返回候选", async () => {
+    runImageSearchMock.mockReset();
+    runImageSearchMock.mockResolvedValue({
+      rounds: [{
+        at: null,
+        candidates: [{ engine: "saucenao", score: 95, scoreKind: "similarity", title: "作品A", work: "作品A", characters: "", author: "", source: "https://pixiv.example/1", links: [], thumbnail: "https://img.example/1.png", evidence: "" }],
+        engines: [], reliable: true, confidence: 95, note: "", failed: [], handoffs: [],
+      }],
+      reliable: true, confidence: 95, note: "", image: { kind: "url" },
+    });
+    const decision = createDecisionClient({
+      getEndpoint: () => "https://x.invalid/systemone",
+      getModel: () => "m",
+      getTimeoutMs: () => 1000,
+      getKeys: async () => ["k"],
+    });
+    vi.spyOn(decision, "ask").mockResolvedValue({
+      answers: { image_task: { noul: 0.9 } },
+      usage: { input_tokens: 5, output_tokens: 0 },
+    });
     const tool = browserTaskTool({
-      getConfig: () => readBrowserConfig(() => null),
-      decision: null,
+      getConfig: () => readBrowserConfig((k) => k === BROWSER_SETTING_KEYS.imageEngines ? '["saucenao"]' : null),
+      decision,
       bsk: createBskAdapter({ daemon: { call: vi.fn() } as any, getConfig: () => readBrowserConfig(() => null) }),
+      ctx: {},
     });
     const r = await tool.execute({ goal: "找图片来源", data: { images: ["https://a.test/a.png"] } });
-    expect(r.status).toBe("failed");
-    expect(String(r.summary)).toContain("P3");
+    expect(runImageSearchMock).toHaveBeenCalledTimes(1);
+    expect(r.status).toBe("done");
+    expect((r.images as unknown[]).length).toBe(1);
+    expect(String(r.summary)).toContain("图搜返回 1 条候选");
   });
 
-  it("apply 注册 browser_task 与两个 web provider，且不启用接管", () => {
+  it("apply 注册 browser_task 与两个 web provider，并按默认开关接管未设置的 web 选择", async () => {
     expect(rowName).toBe("@bvbhu/as-one/browser");
     expect(rowInject).toEqual(expect.arrayContaining(["asOneCore", "tools", "web"]));
     const tools: unknown[] = [];
@@ -294,10 +322,51 @@ describe("prompt / screenshots / tool / 行注册", () => {
       effect(fn: () => void) { fn(); },
     } as any;
     apply(ctx);
+    await new Promise((r) => setTimeout(r, 0));
     expect(tools).toHaveLength(1);
     expect((tools[0] as { name: string }).name).toBe("browser_task");
     expect((searchProviders[0] as { id: string }).id).toBe("browser-task");
     expect((fetchProviders[0] as { id: string }).id).toBe("browser-task-fetch");
-    expect(mutate).not.toHaveBeenCalled(); // P1 不启用接管
+    // P2/P3：默认 takeoverSearch/takeoverFetch=1，未设置的 web 选择会被接管。
+    expect(mutate).toHaveBeenCalledTimes(1);
+    expect(mutate.mock.calls[0][0]).toBe("web");
+    const ops = mutate.mock.calls[0][1] as Array<{ path: string[]; value: string }>;
+    expect(ops).toEqual(expect.arrayContaining([
+      { op: "set", path: ["searchProvider"], value: "browser-task" },
+      { op: "set", path: ["fetchProvider"], value: "browser-task-fetch" },
+    ]));
+  });
+
+  it("apply：takeoverSearch/takeoverFetch 关闭时不调用 settings.mutate", async () => {
+    const mutate = vi.fn();
+    const tools: unknown[] = [];
+    const services: Record<string, unknown> = {
+      asOneCore: {
+        runtime: {
+          getSetting: (k: string) => k === BROWSER_SETTING_KEYS.takeoverSearch || k === BROWSER_SETTING_KEYS.takeoverFetch ? "0" : null,
+          dataDir: makeTemp(),
+          registry: { getProvider: () => null },
+          vault: { list: async () => [], secret: async () => null },
+        },
+      },
+      tools: { register: (d: unknown) => { tools.push(d); return () => {}; } },
+      web: {
+        registerSearchProvider: () => () => {},
+        registerFetchProvider: () => () => {},
+      },
+      settings: { describe: () => [{ ns: "web", value: {} }], mutate },
+    };
+    const ctx = {
+      get: (n: string) => services[n],
+      tools: services.tools,
+      web: services.web,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+      inject(names: string[], cb: (sctx: unknown) => void) { if (names.every((n) => services[n])) cb(ctx); },
+      effect(fn: () => void) { fn(); },
+    } as any;
+    apply(ctx);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(tools).toHaveLength(1);
+    expect(mutate).not.toHaveBeenCalled();
   });
 });

@@ -2,20 +2,23 @@
  * `browser_task` 工具 —— 移植自源插件 `src/tools/browser-task.mjs`（P1 原生 TS）。
  *
  * 单一模型可见工具：自然语言 goal + 候选数据；决策模型决定动作，宿主执行。
- * P1 不含以图搜图（P3 接入），传入 data.images/videos 时返回明确桩结果，
- * 不会假称已搜图。
+ * 传入 data.images / data.videos 时先由决策模型判定是否「以图搜图」任务；
+ * 是则走图搜（SauceNAO / iqdb / trace.moe / ascii2d 等，P3 接入）。
  */
 
 import type { BrowserConfig } from "./config.js";
 import type { BskAdapter } from "./bsk-adapter.js";
 import { createScreenshotSink, type ScreenshotRecord } from "./screenshots.js";
 import { runBrowserTask, type LoopResult } from "./loop.js";
+import { runImageSearch, candidatesToImages } from "./image/runner.js";
 
 export interface BrowserTaskToolDeps {
   getConfig: () => BrowserConfig;
   decision: ReturnType<typeof import("./decision-client.js").createDecisionClient> | null;
   bsk: BskAdapter;
   logger?: { warn?: (msg: string) => void; error?: (msg: string) => void };
+  /** DSH 宿主 ctx（图搜 SauceNAO Key 等走其 credentials 服务，不落日志）。 */
+  ctx?: unknown;
   dataDir?: string;
   saveImage?: (input: { data: Buffer; mediaType: string; name: string }) => Promise<Record<string, unknown>>;
 }
@@ -271,17 +274,6 @@ export function browserTaskTool(deps: BrowserTaskToolDeps) {
       const data = a.data && typeof a.data === "object" ? a.data as Record<string, unknown> : {};
       const requestedType = RESULT_TYPES.includes(String(a.result)) ? String(a.result) : "auto";
 
-      // P1 暂不支持以图搜图（P3 接入）；不假称已搜索。
-      if ((Array.isArray(data.images) && data.images.length > 0) || (Array.isArray(data.videos) && data.videos.length > 0)) {
-        return {
-          status: "failed",
-          result: { type: requestedType === "auto" ? "text" : requestedType, value: "" },
-          summary: "以图搜图将在 P3 接入，当前 P1 未实现。",
-          request: null,
-          pages: [], sources: [], images: [], screenshots: [], trace: [], usage: {},
-          warnings: ["P1 不含以图搜图（P3 接入）"],
-        };
-      }
       if (!deps.decision) {
         return {
           status: "failed",
@@ -291,6 +283,68 @@ export function browserTaskTool(deps: BrowserTaskToolDeps) {
           pages: [], sources: [], images: [], screenshots: [], trace: [], usage: {},
           warnings: ["决策模型不可用"],
         };
+      }
+
+      // 以图搜图：决策模型先判任务意图，再走图搜 runner（P3）。
+      const image = Array.isArray(data.images) && data.images.length ? String(data.images[0]) : "";
+      const video = Array.isArray(data.videos) && data.videos.length ? String(data.videos[0]) : "";
+      if (image || video) {
+        let imageTask = false;
+        try {
+          const answer = await deps.decision.ask({
+            state: `任务目标：${goal}\n给定图片 ${Array.isArray(data.images) ? data.images.length : 0} 张、视频 ${Array.isArray(data.videos) ? data.videos.length : 0} 个。`,
+            questions: {
+              image_task: {
+                type: "noul",
+                instructions: "这个任务是否要求搜索这些图片/视频的来源或相似图片（而不是在网页里操作）？",
+                criteria: { true: "任务是搜图/找来源", false: "任务是在网页里操作或读取" },
+              },
+            },
+          });
+          imageTask = Number(answer?.answers?.image_task?.noul || 0) > 0.6;
+        } catch (error) {
+          deps.logger?.warn?.(`[browser-task] image intent decision failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (imageTask) {
+          try {
+            const outcome = await runImageSearch({
+              image,
+              video,
+              at: Array.isArray(a.at) ? (a.at as number[]) : undefined,
+              config,
+              ctx: deps.ctx,
+              signal: exec?.signal,
+            });
+            const images = candidatesToImages(outcome.rounds);
+            const summary = images.length
+              ? `图搜返回 ${images.length} 条候选${outcome.reliable ? "" : "（相似度不足或仅有链接，只当线索）"}${outcome.note ? `：${outcome.note}` : ""}`
+              : "图搜没有命中。";
+            const value = images.length ? summary : "";
+            return jsonSafe({
+              status: images.length ? "done" : "failed",
+              result: { type: requestedType === "auto" ? "text" : requestedType, value: requestedType === "url" && images[0]?.pageUrl ? images[0].pageUrl : value },
+              summary,
+              request: null,
+              pages: [],
+              sources: [],
+              images,
+              screenshots: [],
+              trace: [{ step: 0, action: "image_search", result: { ok: images.length > 0 } }],
+              usage: { decisions: 1, inputTokens: 0, outputTokens: 0, steps: 1, elapsedMs: 0 },
+              warnings: outcome.reliable ? [] : ["相似度不足或仅有链接，结果只当线索"],
+            }) as Record<string, unknown>;
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            return jsonSafe({
+              status: "failed",
+              result: { type: "text", value: "" },
+              summary: `图搜失败：${message}`,
+              request: null,
+              pages: [], sources: [], images: [], screenshots: [], trace: [], usage: {},
+              warnings: [`图搜失败：${message}`],
+            }) as Record<string, unknown>;
+          }
+        }
       }
 
       const screenshot = ["final", "every", "none"].includes(String(a.screenshot)) ? String(a.screenshot) : config.screenshots;

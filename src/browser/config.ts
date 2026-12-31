@@ -70,6 +70,35 @@ export const BROWSER_SETTING_KEYS = {
   bskDaemonReadyTimeoutMs: "browser.bsk.daemonReadyTimeoutMs",
   bskRpcTimeoutMs: "browser.bsk.rpcTimeoutMs",
   bskSessionStartTimeoutMs: "browser.bsk.sessionStartTimeoutMs",
+  // P2 搜索池 / web 接管
+  engines: "browser.engines",
+  fallbackOrder: "browser.fallbackOrder",
+  blockedDomains: "browser.blockedDomains",
+  searchBudgetMs: "browser.searchBudgetMs",
+  engineTimeoutMs: "browser.engineTimeoutMs",
+  takeoverSearch: "browser.takeoverSearch",
+  takeoverFetch: "browser.takeoverFetch",
+  deepseekEnabled: "browser.deepseek.enabled",
+  deepseekMaxPerCall: "browser.deepseek.maxPerCall",
+  deepseekDecideByModel: "browser.deepseek.decideByModel",
+  // P3 抓取 / 浏览器回退 / 图搜
+  browserRoutingEnabled: "browser.browserRouting.enabled",
+  browserRoutingReuseOpenTab: "browser.browserRouting.reuseOpenTab",
+  browserRoutingFallbackOnHttpFailure: "browser.browserRouting.fallbackOnHttpFailure",
+  browserRoutingMinChars: "browser.browserRouting.minChars",
+  browserRoutingWaitMs: "browser.browserRouting.browserWaitMs",
+  maxCharsPerPage: "browser.maxCharsPerPage",
+  imageEngines: "browser.imageEngines",
+  imageMaxResults: "browser.imageMaxResults",
+  imageTimeoutMs: "browser.imageTimeoutMs",
+  imageMinConfidence: "browser.imageMinConfidence",
+  imageCrop: "browser.imageCrop",
+  ffmpegPath: "browser.ffmpegPath",
+  proxyUrl: "browser.proxyUrl",
+  cacheEnabled: "browser.cacheEnabled",
+  cacheTtlHours: "browser.cacheTtlHours",
+  cacheMaxEntries: "browser.cacheMaxEntries",
+  root: "browser.root",
 } as const;
 
 export interface BrowserDecisionConfig {
@@ -96,6 +125,35 @@ export interface BrowserBskConfig {
 
 export interface BrowserConfig {
   decision: BrowserDecisionConfig;
+  // P2 搜索池
+  engines: string[];
+  fallbackOrder: string[];
+  blockedDomains: string[];
+  searchBudgetMs: number;
+  engineTimeoutMs: number;
+  takeoverSearch: boolean;
+  takeoverFetch: boolean;
+  deepseekSearch: { enabled: boolean; maxPerCall: number; decideByModel: boolean };
+  // P3 抓取 / 图搜 / 缓存
+  browserRouting: {
+    enabled: boolean;
+    reuseOpenTab: boolean;
+    fallbackOnHttpFailure: boolean;
+    minChars: number;
+    browserWaitMs: number;
+  };
+  maxCharsPerPage: number;
+  imageEngines: string[];
+  imageMaxResults: number;
+  imageTimeoutMs: number;
+  imageMinConfidence: number;
+  imageCrop: "full" | "top";
+  ffmpegPath: string;
+  proxyUrl: string;
+  cacheEnabled: boolean;
+  cacheTtlHours: number;
+  cacheMaxEntries: number;
+  root: string;
   maxSteps: number;
   maxDurationMs: number;
   observationChars: number;
@@ -125,6 +183,27 @@ export const DEFAULT_CONFIG: BrowserConfig = {
     keyRef: "",
     observationMode: "text",
   },
+  engines: ["ddg-lite", "bing", "searxng", "anysearch"],
+  fallbackOrder: ["anysearch", "bing", "ddg-lite", "searxng"],
+  blockedDomains: [],
+  searchBudgetMs: 20000,
+  engineTimeoutMs: 8000,
+  takeoverSearch: true,
+  takeoverFetch: true,
+  deepseekSearch: { enabled: false, maxPerCall: 1, decideByModel: true },
+  browserRouting: { enabled: true, reuseOpenTab: true, fallbackOnHttpFailure: true, minChars: 400, browserWaitMs: 1500 },
+  maxCharsPerPage: 200000,
+  imageEngines: ["saucenao", "iqdb", "tracemoe"],
+  imageMaxResults: 5,
+  imageTimeoutMs: 45000,
+  imageMinConfidence: 60,
+  imageCrop: "full",
+  ffmpegPath: "",
+  proxyUrl: "",
+  cacheEnabled: true,
+  cacheTtlHours: 72,
+  cacheMaxEntries: 400,
+  root: "",
   maxSteps: 12,
   maxDurationMs: 180000,
   observationChars: 6000,
@@ -174,6 +253,23 @@ function bool(value: unknown, fallback: boolean): boolean {
   return fallback;
 }
 
+/** 从 setting 的 JSON 数组文本解析字符串列表；非法值回落默认。 */
+function strList(value: unknown, fallback: readonly string[], allowed?: readonly string[]): string[] {
+  let raw: unknown = value;
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return [...fallback];
+    try { raw = JSON.parse(text); } catch { raw = text.split(/[\s,;]+/); }
+  }
+  if (!Array.isArray(raw)) return [...fallback];
+  const list = raw.map((v) => String(v || "").trim()).filter((v) => allowed === undefined || allowed.includes(v));
+  return [...new Set(list)];
+}
+
+export function defaultRoot(): string {
+  return process.env.DSH_BROWSER_TASK_ROOT || join(homedir(), ".as-one", "browser-task");
+}
+
 /** 从 `setting` 表读取函数（runtime.getSetting / db.setting.get）造运行期配置。 */
 export function readBrowserConfig(getSetting: (key: string) => string | null): BrowserConfig {
   const g = (key: string): string | null => {
@@ -193,6 +289,8 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
   const screenshotsRaw = str(g(K.screenshots), "final");
   const screenshots: ScreenshotMode =
     screenshotsRaw === "final" || screenshotsRaw === "every" || screenshotsRaw === "none" ? screenshotsRaw : "final";
+  const { SEARCH_ENGINE_IDS } = engineIds();
+  const IMAGE_ENGINE_IDS = ["saucenao", "iqdb", "tracemoe", "ascii2d", "yandex", "lens"] as const;
   return {
     decision: {
       provider: str(g(K.decisionProvider), presetDefault.provider),
@@ -205,6 +303,37 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
       keyRef: str(g(K.decisionKeyRef), ""),
       observationMode: str(g(K.observationMode), "text") === "text+image" ? "text+image" : "text",
     },
+    engines: strList(g(K.engines), DEFAULT_CONFIG.engines, SEARCH_ENGINE_IDS),
+    fallbackOrder: strList(g(K.fallbackOrder), DEFAULT_CONFIG.fallbackOrder, SEARCH_ENGINE_IDS),
+    blockedDomains: strList(g(K.blockedDomains), []).map((d) => d.toLowerCase()),
+    searchBudgetMs: clampInt(g(K.searchBudgetMs), DEFAULT_CONFIG.searchBudgetMs, 1000, 120000),
+    engineTimeoutMs: clampInt(g(K.engineTimeoutMs), DEFAULT_CONFIG.engineTimeoutMs, 1000, 60000),
+    takeoverSearch: bool(g(K.takeoverSearch), DEFAULT_CONFIG.takeoverSearch),
+    takeoverFetch: bool(g(K.takeoverFetch), DEFAULT_CONFIG.takeoverFetch),
+    deepseekSearch: {
+      enabled: bool(g(K.deepseekEnabled), false),
+      maxPerCall: clampInt(g(K.deepseekMaxPerCall), 1, 0, 5),
+      decideByModel: bool(g(K.deepseekDecideByModel), true),
+    },
+    browserRouting: {
+      enabled: bool(g(K.browserRoutingEnabled), true),
+      reuseOpenTab: bool(g(K.browserRoutingReuseOpenTab), true),
+      fallbackOnHttpFailure: bool(g(K.browserRoutingFallbackOnHttpFailure), true),
+      minChars: clampInt(g(K.browserRoutingMinChars), 400, 50, 100000),
+      browserWaitMs: clampInt(g(K.browserRoutingWaitMs), 1500, 0, 30000),
+    },
+    maxCharsPerPage: clampInt(g(K.maxCharsPerPage), DEFAULT_CONFIG.maxCharsPerPage, 500, 1000000),
+    imageEngines: strList(g(K.imageEngines), DEFAULT_CONFIG.imageEngines, IMAGE_ENGINE_IDS),
+    imageMaxResults: clampInt(g(K.imageMaxResults), DEFAULT_CONFIG.imageMaxResults, 1, 20),
+    imageTimeoutMs: clampInt(g(K.imageTimeoutMs), DEFAULT_CONFIG.imageTimeoutMs, 3000, 180000),
+    imageMinConfidence: clampInt(g(K.imageMinConfidence), DEFAULT_CONFIG.imageMinConfidence, 0, 100),
+    imageCrop: str(g(K.imageCrop), "full") === "top" ? "top" : "full",
+    ffmpegPath: str(g(K.ffmpegPath), ""),
+    proxyUrl: str(g(K.proxyUrl), ""),
+    cacheEnabled: bool(g(K.cacheEnabled), true),
+    cacheTtlHours: clampInt(g(K.cacheTtlHours), DEFAULT_CONFIG.cacheTtlHours, 0, 24 * 365),
+    cacheMaxEntries: clampInt(g(K.cacheMaxEntries), DEFAULT_CONFIG.cacheMaxEntries, 10, 5000),
+    root: str(g(K.root), "") || defaultRoot(),
     maxSteps: clampInt(g(K.maxSteps), DEFAULT_CONFIG.maxSteps, 1, 30),
     maxDurationMs: clampInt(g(K.maxDurationMs), DEFAULT_CONFIG.maxDurationMs, 5000, 900000),
     observationChars: clampInt(g(K.observationChars), DEFAULT_CONFIG.observationChars, 1000, 60000),
@@ -226,6 +355,16 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
     },
     browser: "",
     bskHome: str(g("browser.bsk.home"), ""),
+  };
+}
+
+/** 引擎白名单（避免 config.ts 直接 import engines/registry 造成循环加载）。 */
+function engineIds(): { SEARCH_ENGINE_IDS: readonly string[] } {
+  return {
+    SEARCH_ENGINE_IDS: [
+      "ddg-lite", "bing", "searxng", "anysearch", "deepseek-search",
+      "exa", "tavily", "serper", "firecrawl", "searchapi",
+    ],
   };
 }
 
@@ -258,6 +397,33 @@ export function normalizeBrowserConfig(raw: Record<string, unknown> = {}): Brows
   flat[BROWSER_SETTING_KEYS.bskDaemonReadyTimeoutMs] = b.daemonReadyTimeoutMs ?? raw.daemonReadyTimeoutMs;
   flat[BROWSER_SETTING_KEYS.bskRpcTimeoutMs] = b.rpcTimeoutMs ?? raw.rpcTimeoutMs;
   flat[BROWSER_SETTING_KEYS.bskSessionStartTimeoutMs] = b.sessionStartTimeoutMs ?? raw.sessionStartTimeoutMs;
+  flat[BROWSER_SETTING_KEYS.engines] = raw.engines;
+  flat[BROWSER_SETTING_KEYS.fallbackOrder] = raw.fallbackOrder;
+  flat[BROWSER_SETTING_KEYS.blockedDomains] = raw.blockedDomains;
+  flat[BROWSER_SETTING_KEYS.searchBudgetMs] = raw.searchBudgetMs;
+  flat[BROWSER_SETTING_KEYS.engineTimeoutMs] = raw.engineTimeoutMs;
+  flat[BROWSER_SETTING_KEYS.takeoverSearch] = raw.takeoverSearch;
+  flat[BROWSER_SETTING_KEYS.takeoverFetch] = raw.takeoverFetch;
+  flat[BROWSER_SETTING_KEYS.deepseekEnabled] = (raw.deepseekSearch as Record<string, unknown> | undefined)?.enabled;
+  flat[BROWSER_SETTING_KEYS.deepseekMaxPerCall] = (raw.deepseekSearch as Record<string, unknown> | undefined)?.maxPerCall;
+  flat[BROWSER_SETTING_KEYS.deepseekDecideByModel] = (raw.deepseekSearch as Record<string, unknown> | undefined)?.decideByModel;
+  flat[BROWSER_SETTING_KEYS.browserRoutingEnabled] = (raw.browserRouting as Record<string, unknown> | undefined)?.enabled;
+  flat[BROWSER_SETTING_KEYS.browserRoutingReuseOpenTab] = (raw.browserRouting as Record<string, unknown> | undefined)?.reuseOpenTab;
+  flat[BROWSER_SETTING_KEYS.browserRoutingFallbackOnHttpFailure] = (raw.browserRouting as Record<string, unknown> | undefined)?.fallbackOnHttpFailure;
+  flat[BROWSER_SETTING_KEYS.browserRoutingMinChars] = (raw.browserRouting as Record<string, unknown> | undefined)?.minChars;
+  flat[BROWSER_SETTING_KEYS.browserRoutingWaitMs] = (raw.browserRouting as Record<string, unknown> | undefined)?.browserWaitMs;
+  flat[BROWSER_SETTING_KEYS.maxCharsPerPage] = raw.maxCharsPerPage;
+  flat[BROWSER_SETTING_KEYS.imageEngines] = raw.imageEngines;
+  flat[BROWSER_SETTING_KEYS.imageMaxResults] = raw.imageMaxResults;
+  flat[BROWSER_SETTING_KEYS.imageTimeoutMs] = raw.imageTimeoutMs;
+  flat[BROWSER_SETTING_KEYS.imageMinConfidence] = raw.imageMinConfidence;
+  flat[BROWSER_SETTING_KEYS.imageCrop] = raw.imageCrop;
+  flat[BROWSER_SETTING_KEYS.ffmpegPath] = raw.ffmpegPath;
+  flat[BROWSER_SETTING_KEYS.proxyUrl] = raw.proxyUrl;
+  flat[BROWSER_SETTING_KEYS.cacheEnabled] = raw.cacheEnabled;
+  flat[BROWSER_SETTING_KEYS.cacheTtlHours] = raw.cacheTtlHours;
+  flat[BROWSER_SETTING_KEYS.cacheMaxEntries] = raw.cacheMaxEntries;
+  flat[BROWSER_SETTING_KEYS.root] = raw.root;
   return readBrowserConfig((key) => {
     const v = flat[key];
     return v === undefined || v === null ? null : String(v);

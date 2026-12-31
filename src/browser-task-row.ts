@@ -27,8 +27,11 @@ import { createDecisionClient } from "./browser/decision-client.js";
 import { decisionEndpointOf, resolveDecisionSource } from "./browser/credentials.js";
 import { createDaemonManager } from "./browser/daemon-client.js";
 import { createBskAdapter } from "./browser/bsk-adapter.js";
+import { createBskCli } from "./browser/fetch/browser.js";
+import { createPageFetcher } from "./browser/fetch/page.js";
+import { createSearchPool } from "./browser/search/pool.js";
 import { browserTaskTool } from "./browser/tool.js";
-import { createFetchProvider, createSearchProvider } from "./browser/web-providers.js";
+import { applyWebTakeover, createFetchProvider, createSearchProvider } from "./browser/web-providers.js";
 
 export const name = "@bvbhu/as-one/browser";
 export const inject = ["asOneCore", "tools", "web"];
@@ -83,6 +86,15 @@ export function apply(ctx: Context): void {
 
   const daemon = createDaemonManager({ getConfig, logger });
   const bsk = createBskAdapter({ daemon, getConfig });
+  // 搜索池 / 图搜的 API Key 一律从 DSH 凭据中心读（host ctx 传入），不落日志。
+  const pool = createSearchPool({
+    getConfig,
+    ctx: host,
+    logger,
+    getDecision: async () => decision,
+  });
+  const bskCli = createBskCli({ getConfig, logger });
+  const pageFetcher = createPageFetcher({ getConfig, logger, bskCli });
 
   host.inject(["tools"], (sctx) => {
     sctx.effect(() => {
@@ -93,6 +105,7 @@ export function apply(ctx: Context): void {
           decision,
           bsk,
           logger,
+          ctx: host,
           dataDir: runtime.dataDir,
           saveImage: host.attachments?.saveImage,
         }));
@@ -110,19 +123,23 @@ export function apply(ctx: Context): void {
   host.inject(["web"], (sctx) => {
     sctx.effect(() => {
       const disposers: Array<() => void> = [];
+      const searchProvider = createSearchProvider({ getConfig, pool, logger });
+      const fetchProvider = createFetchProvider({ getConfig, pageFetcher, logger });
       try {
-        disposers.push(sctx.web.registerSearchProvider(createSearchProvider()));
+        disposers.push(sctx.web.registerSearchProvider(searchProvider));
       } catch (error) {
         logger?.warn?.(`[browser-task] search provider registration failed: ${error instanceof Error ? error.message : String(error)}`);
       }
       try {
-        disposers.push(sctx.web.registerFetchProvider(createFetchProvider()));
+        disposers.push(sctx.web.registerFetchProvider(fetchProvider));
       } catch (error) {
         logger?.warn?.(`[browser-task] fetch provider registration failed: ${error instanceof Error ? error.message : String(error)}`);
       }
-      // P1 不启用接管：不调用 settings.mutate，不碰 profile 的 web.searchProvider /
-      // fetchProvider。接管开关（browser.takeoverSearch / browser.takeoverFetch）
-      // 与搜索池/抓取在 P2/P3 实现。
+      // 接管（P2/P3）：按 browser.takeoverSearch / browser.takeoverFetch 与当前
+      // web 选择（未设置 / 官方默认 / 失效 id）决定是否经宿主 settings.mutate 改写。
+      void applyWebTakeover({ ctx: host, getConfig, searchProvider, fetchProvider, logger }).catch((error) => {
+        logger?.warn?.(`[browser-task] takeover failed: ${error instanceof Error ? error.message : String(error)}`);
+      });
       return () => {
         for (const d of disposers) {
           try { d(); } catch { /* ignore */ }
@@ -131,5 +148,5 @@ export function apply(ctx: Context): void {
     }, "browser-task: web providers");
   });
 
-  logger?.info?.("[as-one] browser row ready (P1: browser_task + web provider stubs, no takeover)");
+  logger?.info?.("[as-one] browser row ready (browser_task + search pool + fetch router + image search)");
 }

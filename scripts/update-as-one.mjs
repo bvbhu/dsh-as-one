@@ -367,7 +367,7 @@ function replaceInstalled() {
 
 const HOST_ENTRIES = [
   "index.js", "core.js", "external-usage.js",
-  "bot-dsh.js", "bot-mhy.js",
+  "bot-dsh.js", "bot-mhy.js", "browser.js",
 ];
 
 async function importSelfCheck() {
