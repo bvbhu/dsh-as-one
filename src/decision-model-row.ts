@@ -1,5 +1,9 @@
 /**
- * `@bvbhu/as-one/browser` —— browser_task 原生 TS 子组件行（2026-12-31 并入）。
+ * `@bvbhu/as-one/decision-model` —— browser_task 原生 TS 子组件行（2026-12-31 并入）。
+ * 行名 2026-12-31 用户定案由 `@bvbhu/as-one/browser` 改为 `@bvbhu/as-one/decision-model`
+ * （用户原话 `@bvbhu/asone/decision-model` 无法解析，按带连字符的包名落地；行 id 同步为
+ * `as-one-decision-model`，locale 目录为 `locale/decision-model/`；工具名 `browser_task`、
+ * web provider id 与 `browser.*` setting 键保持不变）。
  *
  * 源：`dsh-bsk-and-search-with-decision-model`（已包含旧
  * `dsh-BrowserSkill-with-decision-model`）。按用户定案**重写为 as-one 原生 TS 行**，
@@ -11,10 +15,11 @@
  *   API Key（**不读 DSH 凭据中心**，密钥不落日志/响应）；
  * - `browser.decision.model / preset / timeoutMs`、`browser.observationMode` 仍走 setting。
  *
- * 能力（P1）：
+ * 能力（P1/P2/P3）：
  * - `ctx.inject(['tools'])` → `tools.register(browser_task)`；
  * - `ctx.inject(['web'])` → `registerSearchProvider` / `registerFetchProvider`
- *   注册 `browser-task` / `browser-task-fetch`，**P1 不启用接管**（P2/P3 做）。
+ *   注册 `browser-task` / `browser-task-fetch`，并按开关接管 web 搜索/抓取；
+ * - 搜索池、抓取/浏览器回退、以图搜图（P2/P3 已接入）。
  *
  * 跨行只经 `asOneCore` 服务（runtime.getSetting / registry / vault），
  * 遵守 R1 行隔离（不 import 其它行模块）。
@@ -33,7 +38,7 @@ import { createSearchPool } from "./browser/search/pool.js";
 import { browserTaskTool } from "./browser/tool.js";
 import { applyWebTakeover, createFetchProvider, createSearchProvider } from "./browser/web-providers.js";
 
-export const name = "@bvbhu/as-one/browser";
+export const name = "@bvbhu/as-one/decision-model";
 export const inject = ["asOneCore", "tools", "web"];
 
 /** 宿主 tools / web 服务形状（结构镜像，避免直接依赖宿主包类型）。 */

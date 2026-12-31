@@ -60,7 +60,8 @@ const entries = [
   { entry: "src/bot-dsh-row.ts", out: "bot-dsh.js" },
   { entry: "src/bot-mhy-row.ts", out: "bot-mhy.js" },
   // 2026-12-31 用户定案：browser_task 原生 TS 子组件行（System One 决策模型 + bsk）。
-  { entry: "src/browser-task-row.ts", out: "browser.js" },
+  // 行名/产物名 2026-12-31 改为 decision-model（工具名仍是 browser_task）。
+  { entry: "src/decision-model-row.ts", out: "decision-model.js" },
 ];
 
 const r = await build({

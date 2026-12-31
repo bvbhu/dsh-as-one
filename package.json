@@ -14,7 +14,7 @@
     "./external-usage": "./lib/external-usage.js",
     "./bot-dsh": "./lib/bot-dsh.js",
     "./bot-mhy": "./lib/bot-mhy.js",
-    "./browser": "./lib/browser.js",
+    "./decision-model": "./lib/decision-model.js",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
@@ -23,7 +23,7 @@
     "./external-usage/locale/*.json": "./locale/external-usage/*.json",
     "./bot-dsh/locale/*.json": "./locale/bot-dsh/*.json",
     "./bot-mhy/locale/*.json": "./locale/bot-mhy/*.json",
-    "./browser/locale/*.json": "./locale/browser/*.json"
+    "./decision-model/locale/*.json": "./locale/decision-model/*.json"
   },
   "files": [
     "lib",

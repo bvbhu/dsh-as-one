@@ -614,7 +614,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     hidden: true,
   },
 
-  // ── 浏览器任务（2026-12-31 并入 as-one 原生 TS 行，src/browser-task-row.ts）──
+  // ── 浏览器任务（2026-12-31 并入 as-one 原生 TS 行，src/decision-model-row.ts）──
   // 配置唯一真源 = setting 表；决策模型是兼容供应商 provider（protocol=systemone），
   // Key 存 as-one provider 凭据/vault，不读 DSH 凭据中心、不落明文。
   // P4（task-121）再做设置页「浏览器任务」分组与 ProvidersPage 的 System One 下拉。

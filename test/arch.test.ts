@@ -29,7 +29,7 @@ const ROWS = [
   "external-usage-row.ts",
   "bot-dsh-row.ts",
   "bot-mhy-row.ts",
-  "browser-task-row.ts",
+  "decision-model-row.ts",
 ] as const;
 
 /** 从源码文本里抓 import / export … from 的模块说明符(含动态 import())。 */

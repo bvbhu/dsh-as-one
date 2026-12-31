@@ -22,7 +22,7 @@ import { resolveBskExecutable } from "./daemon-client.js";
 import { buildStepQuestions, extractRefs, trimObservation } from "./prompt.js";
 import { createScreenshotSink } from "./screenshots.js";
 import { browserTaskTool } from "./tool.js";
-import { apply, inject as rowInject, name as rowName } from "../browser-task-row.js";
+import { apply, inject as rowInject, name as rowName } from "../decision-model-row.js";
 import { SETTING_FIELDS } from "../../panel/constants.js";
 
 const runImageSearchMock = vi.hoisted(() => vi.fn());
@@ -283,7 +283,7 @@ describe("prompt / screenshots / tool / 行注册", () => {
   });
 
   it("apply 注册 browser_task 与两个 web provider，并按默认开关接管未设置的 web 选择", async () => {
-    expect(rowName).toBe("@bvbhu/as-one/browser");
+    expect(rowName).toBe("@bvbhu/as-one/decision-model");
     expect(rowInject).toEqual(expect.arrayContaining(["asOneCore", "tools", "web"]));
     const tools: unknown[] = [];
     const searchProviders: unknown[] = [];

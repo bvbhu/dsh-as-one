@@ -97,7 +97,7 @@ const SECTION_TITLES: Record<string, { title: string }> = {
   // (「签到」段已于 2026-12-19 整体移除;trae.checkin.derived_device_id 开关
   //  又在 2026-12-20 随设备号派生机制一并移除 —— 设备号改为登录时确定。)
   // (首字优先 fast-due-first 的「fast」设置卡已随策略于 2026-12-12 整体移除。)
-  // 浏览器任务(2026-12-31,原生行 as-one-browser):决策模型单独一组,
+  // 浏览器任务(2026-12-31,原生行 as-one-decision-model):决策模型单独一组,
   // 其余运行/证据/bsk 在 browser 段。字段已由 P1 登记在 SETTING_FIELDS。
   "browser.decision": {
     title: "决策模型（System One）",
