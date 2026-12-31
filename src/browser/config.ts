@@ -47,6 +47,7 @@ export const BROWSER_SETTING_KEYS = {
   decisionPreset: "browser.decision.preset",
   decisionEndpoint: "browser.decision.endpoint",
   decisionModel: "browser.decision.model",
+  decisionLogicalModel: "browser.decision.logicalModel",
   decisionTimeoutMs: "browser.decision.timeoutMs",
   decisionKeyRef: "browser.decision.keyRef",
   observationMode: "browser.observationMode",
@@ -109,6 +110,12 @@ export interface BrowserDecisionConfig {
   /** preset 默认端点（只读派生，不是 setting 键）。 */
   presetEndpoint: string;
   model: string;
+  /**
+   * 决策聚合模型名（as-one 逻辑模型，成员为 System One provider/model，有序）。
+   * 空串 = 走旧的单 provider 直连；非空时由 credentials.ts 的 resolveDecisionPlan
+   * 按成员顺序/冷却选路，成员全不可用再回落单 provider（2026-12-31 用户定案）。
+   */
+  logicalModel: string;
   timeoutMs: number;
   /** 兼容保留字段，P1 不用于取钥（决策 Key 来自 as-one provider 凭据）。 */
   keyRef: string;
@@ -179,6 +186,7 @@ export const DEFAULT_CONFIG: BrowserConfig = {
     endpoint: DECISION_PRESETS.sensenova.endpoint,
     presetEndpoint: DECISION_PRESETS.sensenova.endpoint,
     model: DECISION_PRESETS.sensenova.model,
+    logicalModel: "",
     timeoutMs: 20000,
     keyRef: "",
     observationMode: "text",
@@ -299,6 +307,8 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
       endpoint: str(g(K.decisionEndpoint), ""),
       presetEndpoint: presetDefault.endpoint,
       model: str(g(K.decisionModel), presetDefault.model),
+      // 决策聚合模型：空 = 单 provider 直连（旧行为不变）。
+      logicalModel: str(g(K.decisionLogicalModel), ""),
       timeoutMs: clampInt(g(K.decisionTimeoutMs), DEFAULT_CONFIG.decision.timeoutMs, 1000, 120000),
       keyRef: str(g(K.decisionKeyRef), ""),
       observationMode: str(g(K.observationMode), "text") === "text+image" ? "text+image" : "text",

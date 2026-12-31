@@ -11,6 +11,8 @@
  * - API Key 来自 as-one provider vault（由 `getKeys` 注入），**绝不记日志**。
  */
 
+import type { DecisionSource } from "./credentials.js";
+
 export class DecisionError extends Error {
   readonly code: string;
   readonly status?: number;
@@ -58,6 +60,17 @@ export interface DecisionClientDeps {
   getTimeoutMs: () => number;
   /** 从 as-one provider vault 读取的 key 列表（调用时现读）。 */
   getKeys: () => Promise<string[]>;
+  /**
+   * 决策聚合模型来源（按成员优先级，`resolveDecisionPlan` 的 aggregate 结果）。
+   * 返回空数组 / 未提供 → 走旧的单 provider 回调（getEndpoint/getModel/getKeys）。
+   * 聚合来源全部失败时，还会把单 provider 回调追加为最后一个兜底来源
+   * （端点+模型与已有来源重复则不重复尝试）。
+   */
+  getSources?: () => Promise<DecisionSource[]>;
+  /** 某聚合来源的全部 key 都失败 → 调用方记冷却（只有聚合模式回调）。 */
+  onSourceFailure?: (source: DecisionSource, error: DecisionError) => void;
+  /** 某聚合来源成功 → 调用方清冷却/记成功（只有聚合模式回调）。 */
+  onSourceSuccess?: (source: DecisionSource) => void;
   logger?: { debug?: (msg: string) => void };
 }
 
@@ -140,15 +153,45 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
     if (!state || !questions || typeof questions !== "object" || Array.isArray(questions) || Object.keys(questions).length === 0) {
       throw new DecisionError("INVALID_REQUEST", "state and a non-empty questions object are required");
     }
-    const endpoint = deps.getEndpoint();
-    const model = deps.getModel();
-    if (!endpoint) throw new DecisionError("NO_ENDPOINT", "决策模型 endpoint 未配置（browser.decision.provider / browser.decision.endpoint / preset）");
-    if (!model) throw new DecisionError("NO_MODEL", "决策模型 model 未配置（browser.decision.model）");
-    const keys = await deps.getKeys();
-    if (keys.length === 0) throw new DecisionError("NO_API_KEY", "没有可用的决策模型 API Key（请在 as-one 兼容供应商页配置 System One provider 凭据）");
+    // ── 决策来源：聚合模型（多成员 failover）优先；无聚合时走旧单 provider 回调 ──
+    let targets: DecisionSource[] = [];
+    let aggregate = false;
+    if (deps.getSources) {
+      const planned = await deps.getSources();
+      if (Array.isArray(planned) && planned.length > 0) {
+        targets = planned;
+        aggregate = true;
+      }
+    }
+    if (targets.length > 0) {
+      // 聚合成员全失败时的最后兜底：单 provider 路径（与已有来源端点+模型相同则不重复尝试）。
+      try {
+        const endpoint = deps.getEndpoint();
+        const model = deps.getModel();
+        if (endpoint && model) {
+          const keys = await deps.getKeys();
+          if (keys.length > 0 && !targets.some((t) => t.endpoint === endpoint && t.model === model)) {
+            targets = [...targets, { providerId: "", endpoint, model, keys }];
+          }
+        }
+      } catch {
+        /* 兜底来源不可用不影响聚合来源 */
+      }
+    }
+    if (targets.length === 0) {
+      const endpoint = deps.getEndpoint();
+      const model = deps.getModel();
+      if (!endpoint) throw new DecisionError("NO_ENDPOINT", "决策模型 endpoint 未配置（browser.decision.provider / browser.decision.endpoint / preset）");
+      if (!model) throw new DecisionError("NO_MODEL", "决策模型 model 未配置（browser.decision.model）");
+      const keys = await deps.getKeys();
+      if (keys.length === 0) throw new DecisionError("NO_API_KEY", "没有可用的决策模型 API Key（请在 as-one 兼容供应商页配置 System One provider 凭据）");
+      targets = [{ providerId: "", endpoint, model, keys }];
+    }
 
-    const body: Record<string, unknown> = { model, state, questions };
+    // 请求体里与来源无关的部分先算一次（图片 → assets）。
+    const baseBody: Record<string, unknown> = { state, questions };
     const headers: Record<string, string> = { authorization: "", "content-type": "application/json" };
+    let body = baseBody;
     if (Array.isArray(images) && images.length > 0) {
       if (images.length > MAX_IMAGES) throw new DecisionError("BAD_IMAGE", `SenseNova Decision 最多接受 ${MAX_IMAGES} 张图片`);
       const assets: Record<string, { type: string; format: string; data_base64: string }> = {};
@@ -166,56 +209,86 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
         assets[asset.id] = { type: "image", format: asset.format, data_base64: asset.data };
       }
       if (totalBytes > MAX_REQUEST_BYTES) throw new DecisionError("BAD_IMAGE", "图片总大小超过 32 MiB");
-      body.assets = assets;
+      baseBody.assets = assets;
       headers["SenseNova-Danger-Zone-Images"] = "true";
       // state 必须用 `<asset:id>` 引用每一张图片。
-      if (typeof body.state === "string") {
-        const stateText = body.state;
+      if (typeof baseBody.state === "string") {
+        const stateText = baseBody.state;
         const missing = Object.keys(assets).filter((id) => !stateText.includes(`<asset:${id}>`));
-        if (missing.length) body.state = `${stateText}\n图片引用：${missing.map((id) => `<asset:${id}>`).join("、")}`;
+        if (missing.length) baseBody.state = `${stateText}\n图片引用：${missing.map((id) => `<asset:${id}>`).join("、")}`;
       }
+      body = baseBody;
     }
 
     const timeoutMs = deps.getTimeoutMs() || 20000;
     let lastError: DecisionError | null = null;
-    for (const key of keys) {
-      const timeout = AbortSignal.timeout(timeoutMs);
-      const combined = signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout;
-      let response: Response;
-      try {
-        response = await fetch(endpoint, {
-          method: "POST",
-          headers: { ...headers, authorization: `Bearer ${key}` },
-          body: JSON.stringify(body),
-          signal: combined,
-        });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        lastError = new DecisionError("NETWORK", `决策请求失败：${error instanceof Error && error.name === "TimeoutError" ? "超时" : msg}`);
-        continue;
+    for (const target of targets) {
+      let sourceError: DecisionError | null = null;
+      for (const key of target.keys) {
+        if (signal?.aborted) break;
+        const timeout = AbortSignal.timeout(timeoutMs);
+        const combined = signal && typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout;
+        let response: Response;
+        try {
+          response = await fetch(target.endpoint, {
+            method: "POST",
+            headers: { ...headers, authorization: `Bearer ${key}` },
+            body: JSON.stringify({ model: target.model, ...body }),
+            signal: combined,
+          });
+        } catch (error) {
+          const msg = error instanceof Error ? error.message : String(error);
+          sourceError = new DecisionError("NETWORK", `决策请求失败：${error instanceof Error && error.name === "TimeoutError" ? "超时" : msg}`);
+          lastError = sourceError;
+          if (signal?.aborted) break;
+          continue;
+        }
+        if (!response.ok) {
+          const text = await response.text().catch(() => "");
+          sourceError = new DecisionError("HTTP", `决策接口返回 HTTP ${response.status}`, { status: response.status, body: text.slice(0, 300) });
+          lastError = sourceError;
+          if (response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500) continue;
+          break; // 非重试状态：本来源不再换 key（聚合模式下仍会 failover 到下一成员）
+        }
+        let json: Record<string, unknown>;
+        try {
+          json = await response.json() as Record<string, unknown>;
+        } catch {
+          sourceError = new DecisionError("BAD_RESPONSE", "决策接口返回的不是有效 JSON");
+          lastError = sourceError;
+          break;
+        }
+        if (!json || typeof json.answers !== "object" || json.answers === null || Array.isArray(json.answers)) {
+          sourceError = new DecisionError("BAD_RESPONSE", "决策接口响应缺少 answers");
+          lastError = sourceError;
+          break;
+        }
+        const usage = (json.usage && typeof json.usage === "object" ? json.usage : {}) as Record<string, unknown>;
+        deps.logger?.debug?.(`[browser-task] decision ok via ${target.providerId || "(single)"}/${target.model}, input_tokens=${usage.input_tokens ?? "?"}, latency=${json.latency_ms ?? "?"}`);
+        if (aggregate) {
+          try {
+            deps.onSourceSuccess?.(target);
+          } catch {
+            /* 健康记账失败不影响结果 */
+          }
+        }
+        return {
+          answers: json.answers as Record<string, Record<string, unknown>>,
+          usage: { input_tokens: Number(usage.input_tokens) || 0, output_tokens: Number(usage.output_tokens) || 0 },
+          model: typeof json.model === "string" ? json.model : undefined,
+        };
       }
-      if (!response.ok) {
-        const text = await response.text().catch(() => "");
-        lastError = new DecisionError("HTTP", `决策接口返回 HTTP ${response.status}`, { status: response.status, body: text.slice(0, 300) });
-        if (response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500) continue;
-        throw lastError;
+      // 本来源（成员）失败：聚合模式记冷却并尝试下一成员；单来源直接落到抛出。
+      const err: DecisionError = sourceError ?? lastError ?? new DecisionError("FAILED", "决策请求失败");
+      if (aggregate) {
+        try {
+          deps.onSourceFailure?.(target, err);
+        } catch {
+          /* 健康记账失败不影响 failover */
+        }
       }
-      let json: Record<string, unknown>;
-      try {
-        json = await response.json() as Record<string, unknown>;
-      } catch {
-        throw new DecisionError("BAD_RESPONSE", "决策接口返回的不是有效 JSON");
-      }
-      if (!json || typeof json.answers !== "object" || json.answers === null || Array.isArray(json.answers)) {
-        throw new DecisionError("BAD_RESPONSE", "决策接口响应缺少 answers");
-      }
-      const usage = (json.usage && typeof json.usage === "object" ? json.usage : {}) as Record<string, unknown>;
-      deps.logger?.debug?.(`[browser-task] decision ok, input_tokens=${usage.input_tokens ?? "?"}, latency=${json.latency_ms ?? "?"}`);
-      return {
-        answers: json.answers as Record<string, Record<string, unknown>>,
-        usage: { input_tokens: Number(usage.input_tokens) || 0, output_tokens: Number(usage.output_tokens) || 0 },
-        model: typeof json.model === "string" ? json.model : undefined,
-      };
+      lastError = err;
+      if (signal?.aborted) throw err;
     }
     throw lastError ?? new DecisionError("FAILED", "决策请求失败");
   }

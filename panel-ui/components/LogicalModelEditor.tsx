@@ -67,6 +67,12 @@ export interface LogicalModelEditorProps {
   creating: boolean;
   /** 可登记的档位候选(部署页那一行行,每行一个 provider/model)。 */
   catalog: Array<{ provider: string; model: string }>;
+  /**
+   * 模型名需要**手动填写**的 provider（2026-12-31：System One 决策模型）。
+   * 这些 provider 不在实时模型目录里，右侧不渲染下拉，改为文本输入框
+   * （默认值来自 provider 预设，可改成该 provider 实际配置的模型名）。
+   */
+  freeModelProviders?: string[];
   busy: boolean;
   name: string;
   /**
@@ -99,6 +105,7 @@ const DROP_MARGIN = 8;
 export function LogicalModelEditor({
   creating,
   catalog,
+  freeModelProviders = [],
   busy,
   name,
   displayName = "",
@@ -123,6 +130,8 @@ export function LogicalModelEditor({
 
   /** 全部可登记的真实模型按 provider 去重后的清单。 */
   const providers = [...new Set(catalog.map((c) => c.provider))];
+  /** 模型名手填的 provider（System One 决策模型）。 */
+  const freeProviders = new Set(freeModelProviders);
 
   // ── 拖拽状态(指针版 v3,同调度优先级) ─────────────────────────────────
   /**
@@ -478,20 +487,36 @@ export function LogicalModelEditor({
                 </option>
               ))}
             </select>
-            <select
-              className="input nodeSelect"
-              value={m.model}
-              disabled={!m.provider}
-              aria-label={`第 ${i + 1} 档的模型`}
-              onChange={(e) => setMember(i, { model: e.target.value })}
-            >
-              <option value="">— 选模型 —</option>
-              {modelsOf(m.provider).map((model) => (
-                <option key={model} value={model}>
-                  {model}
-                </option>
-              ))}
-            </select>
+            {freeProviders.has(m.provider) ? (
+              // System One 决策模型：不进实时目录，模型名手填（如 sensenova-decision / jev-latest）。
+              <input
+                className="input nodeSelect"
+                type="text"
+                value={m.model}
+                placeholder="填模型名,如 sensenova-decision"
+                aria-label={`第 ${i + 1} 档的模型`}
+                title="System One 决策模型:填该供应商下配置的模型名(如 sensenova-decision / jev-latest)"
+                onChange={(e) => setMember(i, { model: e.target.value.trim() })}
+              />
+            ) : (
+              <select
+                className="input nodeSelect"
+                value={m.model}
+                disabled={!m.provider}
+                aria-label={`第 ${i + 1} 档的模型`}
+                onChange={(e) => setMember(i, { model: e.target.value })}
+              >
+                <option value="">— 选模型 —</option>
+                {modelsOf(m.provider).map((model) => (
+                  <option key={model} value={model}>
+                    {model}
+                  </option>
+                ))}
+              </select>
+            )}
+            {freeProviders.has(m.provider) ? (
+              <span className="pill info" title="System One 决策模型成员:供 browser_task 决策选路聚合(不进聊天选路)">System One 决策模型</span>
+            ) : null}
             {tierPosition?.(m) ? <span className="pill info" title="调度运行顺序中的档位及档内位次">{tierPosition(m)}</span> : null}
             {coolingOf?.(m) ? <span className="pill alert" title={coolingOf(m)?.title}>{coolingOf(m)?.text}</span> : null}
           </div>

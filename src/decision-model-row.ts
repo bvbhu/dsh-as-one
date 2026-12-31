@@ -29,7 +29,14 @@ import type { Context } from "./context-types.js";
 import type { AsOneCoreService } from "./core-service.js";
 import { readBrowserConfig } from "./browser/config.js";
 import { createDecisionClient } from "./browser/decision-client.js";
-import { decisionEndpointOf, resolveDecisionSource } from "./browser/credentials.js";
+import {
+  decisionEndpointOf,
+  markDecisionSourceFailed,
+  markDecisionSourceOk,
+  resolveDecisionPlan,
+  resolveDecisionSource,
+  type DecisionProviderDeps,
+} from "./browser/credentials.js";
 import { createDaemonManager } from "./browser/daemon-client.js";
 import { createBskAdapter } from "./browser/bsk-adapter.js";
 import { createBskCli } from "./browser/fetch/browser.js";
@@ -70,9 +77,12 @@ export function apply(ctx: Context): void {
   const getConfig = (): ReturnType<typeof readBrowserConfig> =>
     readBrowserConfig((key) => runtime.getSetting(key));
 
-  const providerDeps = {
+  const providerDeps: DecisionProviderDeps = {
     getProvider: (id: string) => runtime.registry.getProvider(id),
     vault: runtime.vault,
+    // 决策聚合模型：as-one 逻辑模型表（有序成员）+ 端点健康表（冷却）。
+    getLogicalModel: (name: string) => runtime.db.logicalModel.get(name),
+    health: runtime.health,
   };
 
   const decision = createDecisionClient({
@@ -86,6 +96,19 @@ export function apply(ctx: Context): void {
     getTimeoutMs: () => getConfig().decision.timeoutMs,
     // 决策模型 Key 只从 as-one provider 凭据/vault 取（绝不记日志）。
     getKeys: async () => (await resolveDecisionSource(getConfig(), providerDeps)).keys,
+    // 聚合模型（2026-12-31 用户定案）：browser.decision.logicalModel 非空时按成员顺序
+    // 选第一个可用（systemone + 有凭据 + 未冷却）的成员；空/不存在/全不可用 → 返回 []
+    // 让客户端回落上面的单 provider 回调，并把告警写日志。
+    getSources: async () => {
+      const plan = await resolveDecisionPlan(getConfig(), providerDeps);
+      for (const warning of plan.warnings) logger?.warn?.(`[browser-task] ${warning}`);
+      if (plan.mode !== "aggregate") return [];
+      logger?.debug?.(`[browser-task] decision plan: logical=${plan.logicalModel} → ${plan.sources.map((s) => `${s.providerId}/${s.model}`).join(" → ")}`);
+      return plan.sources;
+    },
+    // 同一成员失败 → 记冷却（下次调用跳过）；全部成员都失败 → 抛错，由上层回落单 provider。
+    onSourceFailure: (source, error) => markDecisionSourceFailed(providerDeps.health, source, error),
+    onSourceSuccess: (source) => markDecisionSourceOk(providerDeps.health, source),
     logger,
   });
 

@@ -20,6 +20,7 @@
  */
 
 import {
+  isNonChatProtocol,
   normalizeStrategy,
 } from "@as-one/core/src/config/types.js";
 import { endpointIdOf, ORDER_STRATEGIES, wallNow } from "@as-one/core/src/scheduler/engine.js";
@@ -303,6 +304,8 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         // 同一个档位出现 3 遍,`order` 也就不再是成员优先级。
         const deployments: LogicalDeployment[] = [];
         members.forEach((member, order) => {
+          // ⚠️ systemone 等非聊天协议成员没有 modelView（realModelMapOf 过滤非聊天协议）——
+          // 下方一律可选链兜底，不能假设 mv 存在（2026-12-31 决策聚合模型）。
           const mv = deps.modelViewOf(member.provider, member.model);
           const accounts = deps.accountsWithKeySync(member.provider).map((a) => {
             const depId = endpointIdOf(member.provider, member.model, a.username);
@@ -397,7 +400,15 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
       // 逐档校验已登记(允许 0 档)。
       const dangling: string[] = [];
       for (const m of members) {
-        if (!deps.modelViewOf(m.provider, m.model)) dangling.push(`${m.provider}/${m.model}`);
+        if (deps.modelViewOf(m.provider, m.model)) continue;
+        // 2026-12-31 用户定案「决策模型也需要一个聚合模型」：System One 决策模型
+        // 协议（systemone）不进聊天模型视图（realModelMapOf 过滤非聊天协议），
+        // 因此不能依赖 modelViewOf；这里对非聊天协议 provider 放宽，允许其
+        // provider/model 作为聚合模型成员（决策选路只认这些成员），
+        // 聊天协议仍必须已登记 real_model 行。
+        const protocol = ctx.registry.getProvider(m.provider)?.protocol ?? ctx.db.provider.get(m.provider)?.protocol;
+        if (isNonChatProtocol(protocol)) continue;
+        dangling.push(`${m.provider}/${m.model}`);
       }
       if (dangling.length > 0) {
         return {
