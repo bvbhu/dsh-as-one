@@ -54,6 +54,19 @@ import type { CatalogModel, ModelProvider } from "../../api";
 import { ProviderRetryCooldown } from "../../components/ProviderRetryCooldown";
 
 /**
+ * 没有「聊天模型目录」的协议。
+ *
+ * `anthropic` 无统一 `/models` 接口(历史口径:只禁用拉取、允许手填);
+ * `systemone` 是 browser_task 决策模型协议(core/config/types.ts 的
+ * `isNonChatProtocol`)—— 绝不进入聊天选路,因此连「＋ 添加模型」也不给,
+ * 模型名改在设置页「浏览器任务 → 决策模型」里填。
+ * ⚠️ panel-ui 不 import @as-one/core(client bundle 隔离),这里与
+ * NON_CHAT_PROTOCOLS 同口径手写一份;改引擎那份时这里要同步。
+ */
+const NON_CATALOG_PROTOCOLS: ReadonlySet<string> = new Set(["anthropic", "systemone"]);
+const NON_CHAT_PROTOCOLS: ReadonlySet<string> = new Set(["systemone"]);
+
+/**
  * 模型目录一行(`ProviderModelEntry` 同形;`id` 一律是**裸模型名**)。
  *
  * ⚠️ 契约里没有这个类型(panel-types.ts 冻结):As One 的目录行由
@@ -552,6 +565,8 @@ export default function ProvidersPage(): React.JSX.Element {
 
   /** 真连上游 GET /models,结果**只**进选择器(写回由「添加所选」决定)。 */
   async function fetchModels(): Promise<void> {
+    // 非聊天协议绝不探测 /models(引擎侧已挡,UI 侧也兜住)。
+    if (NON_CATALOG_PROTOCOLS.has(form.protocol)) return;
     if (!form.base_url.trim()) {
       setError("请先填写 API 地址,再获取。");
       return;
@@ -720,6 +735,23 @@ export default function ProvidersPage(): React.JSX.Element {
 
   function catalogSection(): React.JSX.Element {
     const hasBase = form.base_url.trim().length > 0;
+    const noCatalog = NON_CATALOG_PROTOCOLS.has(form.protocol);
+    const nonChat = NON_CHAT_PROTOCOLS.has(form.protocol);
+    // systemone 决策模型不进入聊天目录:隐藏整块动作,只留一句指引。
+    if (nonChat) {
+      return (
+        <div className="pv-catalogSection">
+          <span className="pv-catalogTitle">模型目录</span>
+          <div className="pv-panel">
+            <p className="pv-hint">
+              System One 决策模型不登记聊天目录(不获取/不勾选模型)。
+              请在「设置 → 浏览器任务 → 决策模型」里填 provider / 模型名；
+              Key 填在本页该 provider 的「API 密钥」框(as-one 凭据池)。
+            </p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="pv-catalogSection">
         <span className="pv-catalogTitle">模型目录</span>
@@ -732,9 +764,9 @@ export default function ProvidersPage(): React.JSX.Element {
               <button
                 type="button"
                 className="pv-linkButton"
-                disabled={busy || fetching || !hasBase || form.protocol === "anthropic"}
+                disabled={busy || fetching || !hasBase || noCatalog}
                 title={
-                  form.protocol === "anthropic"
+                  noCatalog
                     ? "Anthropic Messages 渠道没有统一的模型列表接口,请用「＋ 添加模型」手动登记"
                     : hasBase
                       ? "连上游 GET /models,并把上游给的上下文窗口 / 最大输出 / 输入类型带回目录(只补没填过的)"
@@ -940,7 +972,16 @@ export default function ProvidersPage(): React.JSX.Element {
           <option value="openai">OpenAI Chat Completions</option>
           <option value="anthropic">Anthropic Messages</option>
           <option value="responses">OpenAI Responses</option>
+          <option value="systemone">System One</option>
         </select>
+        {form.protocol === "systemone" ? (
+          <p className="pv-hint">
+            System One 是 browser_task 的决策模型协议,绝不进入聊天选路。
+            地址如 <code>https://token.sensenova.cn/sensenova-decision/v1</code>
+            (协议层自动拼 <code>/systemone</code>),模型名如 <code>sensenova-decision</code>;
+            Key 填在本页该 provider 的「API 密钥」框(归 as-one 凭据池)。
+          </p>
+        ) : null}
         {form.protocol === "anthropic" ? (
           <p className="pv-hint">
             地址写到 <code>/v1</code> 或不写都可以（会自动补 <code>/v1/messages</code>）。

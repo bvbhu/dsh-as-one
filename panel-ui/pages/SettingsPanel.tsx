@@ -75,7 +75,7 @@ import type { BotSigninCandidateAccountsRead } from "../types";
 /** 设置面板过滤参数:外部可指定只显示某 tab / 某些段(默认全量)。 */
 export interface SettingsPanelProps {
   filter?: {
-    tab?: "scheduler" | "policy" | "misc" | "bot";
+    tab?: "scheduler" | "policy" | "misc" | "browser" | "bot";
     sections?: string[];
   };
 }
@@ -97,6 +97,14 @@ const SECTION_TITLES: Record<string, { title: string }> = {
   // (「签到」段已于 2026-12-19 整体移除;trae.checkin.derived_device_id 开关
   //  又在 2026-12-20 随设备号派生机制一并移除 —— 设备号改为登录时确定。)
   // (首字优先 fast-due-first 的「fast」设置卡已随策略于 2026-12-12 整体移除。)
+  // 浏览器任务(2026-12-31,原生行 as-one-browser):决策模型单独一组,
+  // 其余运行/证据/bsk 在 browser 段。字段已由 P1 登记在 SETTING_FIELDS。
+  "browser.decision": {
+    title: "决策模型（System One）",
+  },
+  browser: {
+    title: "浏览器任务 · 运行与证据",
+  },
   ui: {
     title: "界面",
   },
@@ -132,6 +140,7 @@ const SETTINGS_TABS = [
   { key: "scheduler", label: "调度" },
   { key: "policy", label: "策略" },
   { key: "misc", label: "其他" },
+  { key: "browser", label: "浏览器任务" },
   { key: "bot", label: "Bot" },
   { key: "yunzai", label: "Yunzai" },
 ] as const;
@@ -2534,7 +2543,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    *  ⚠️ 2026-12-19「签到」段已移除;2026-12-20 设备号派生开关也随派生机制一并移除
    *  (设备号在登录时确定:客户端导入或独立授权)。 */
   function sectionCard(
-    section: "gateway" | "external_refresh" | "retry" | "ui",
+    section: "gateway" | "external_refresh" | "retry" | "browser.decision" | "browser" | "ui",
   ): React.JSX.Element | null {
     const specs = specsOf(section);
     if (specs.length === 0) return null;
@@ -2568,9 +2577,17 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
         </div>
       );
     } else {
+      // browser.* 的 label 自带「浏览器任务 · 」前缀,在同类卡片里重复 ——
+      // 只缩短显示文案,不改键/不改 specs,保存口径完全一致。
+      const isBrowserSection = section === "browser.decision" || section === "browser";
       body = (
         <div className="kv-grid">
-          {specs.map((s) => field(section, s))}
+          {specs.map((s) =>
+            field(
+              section,
+              isBrowserSection ? { ...s, label: s.label.replace(/^浏览器任务 · /, "") } : s,
+            ),
+          )}
         </div>
       );
     }
@@ -2582,6 +2599,14 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           </div>
           <span className="card-count-pill">{specs.length} 项</span>
         </div>
+        {section === "browser.decision" ? (
+          <p className="setting-card-intro">
+            决策模型需在「其他供应商」页新建 protocol=System One 的 provider
+            （地址如 <code>https://token.sensenova.cn/sensenova-decision/v1</code>,
+            模型名如 <code>sensenova-decision</code>）；Key 填在该 provider 的
+            「API 密钥」框（归 as-one 凭据池，不读 DSH 凭据中心）。
+          </p>
+        ) : null}
         {body}
       </section>
     );
@@ -2755,6 +2780,14 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
             {activeTab === "policy" ? (
               <>
                 {sectionCard("retry")}
+              </>
+            ) : null}
+            {/* 浏览器任务(2026-12-31):决策模型单独一组,其余运行/证据/bsk 一组。
+                直接按 section 渲染 P1 已登记的 browser.* 字段,不重复定义键。 */}
+            {activeTab === "browser" ? (
+              <>
+                {sectionCard("browser.decision")}
+                {sectionCard("browser")}
               </>
             ) : null}
             {/* 其他:原先的「集成 / 界面 / 系统」零散项合并到此 */}

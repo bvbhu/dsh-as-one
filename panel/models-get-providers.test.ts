@@ -111,4 +111,20 @@ describe("getModelProviders：兼容供应商页收录所有兼容 endpoint 协�
     const out = await domain.methods.getModelProviders();
     expect(out.map((p) => p.id).sort()).toEqual(["claude", "gpt5"]);
   });
+
+  it("systemone 决策 provider 入列（可创建/编辑），plugin/channel 仍排除", async () => {
+    // 2026-12-31:决策模型 = 兼容供应商 provider(protocol=systemone,Key 归 as-one),
+    // 需要在兼容供应商页维护 base_url + Key;它是非聊天协议,不产聊天目录。
+    const domain = harness({
+      registry: [row("sensenova-decision", "systemone"), row("plugin-p", "plugin")],
+      db: [row("typesafe-decision", "systemone"), row("trae", "trae")],
+    });
+
+    const out = await domain.methods.getModelProviders();
+    expect(out.map((p) => p.id).sort()).toEqual(["sensenova-decision", "typesafe-decision"]);
+    const decision = out.find((p) => p.id === "sensenova-decision");
+    expect(decision?.protocol).toBe("systemone");
+    // 无聊天模型目录(非聊天协议,不进选择器/调度链)。
+    expect(decision?.models ?? []).toEqual([]);
+  });
 });

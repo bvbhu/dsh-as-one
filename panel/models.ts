@@ -51,8 +51,17 @@ import type { PanelContext } from "./context.js";
  * OpenAI Responses 供应商明明协议已在 KNOWN_PROTOCOLS 里、却被这一页漏掉。
  * 2026-12-19 定案：这三种都是「base URL + key 的自建兼容端点」，
  * 同属该页口径；渠道类（workbuddy/trae/sensenova/...）与 plugin 仍不在此列。
+ * ⚠️ 2026-12-31 追加 `systemone`：browser_task 的决策模型 = 兼容供应商 provider
+ * （protocol=systemone，Key 归 as-one credential/vault，不走 DSH 凭据中心），
+ * 需要在这张页创建/编辑；它是**非聊天协议**（`isNonChatProtocol`），不产聊天
+ * endpoint、不出现模型选择器/调度链，也不做 `/models` 目录拉取。
  */
-const COMPATIBLE_ENDPOINT_PROTOCOLS: ReadonlySet<string> = new Set(["openai", "anthropic", "responses"]);
+const COMPATIBLE_ENDPOINT_PROTOCOLS: ReadonlySet<string> = new Set([
+  "openai",
+  "anthropic",
+  "responses",
+  "systemone",
+]);
 
 /** createPanel 传给模型域的闭包(都被别的域共用,所以留在 createPanel)。 */
 export interface ModelsDomainDeps {
@@ -732,7 +741,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
     async getModelProviders(): Promise<ModelProvider[]> {
       const provIds = new Set<string>();
       // ⚠️ 只列「自建兼容端点」协议（手工/半自动接入的兼容供应商）：
-      // openai / anthropic / responses。
+      // openai / anthropic / responses / systemone（2026-12-31 决策模型协议）。
       //
       // 为什么**排除** `plugin`（2026-12-13 用户定案「provider 应由插件本身管理」）：
       // 插件渠道的 provider 由插件自己的 `config` 钩子声明（`cfg.provider[id]`），

@@ -32,6 +32,7 @@ const panelTypesTs = readFileSync(join(here, "..", "panel", "types.ts"), "utf8")
 const panelOverviewTs = readFileSync(join(here, "..", "panel", "overview.ts"), "utf8");
 const panelPanelTs = readFileSync(join(here, "..", "panel", "panel.ts"), "utf8");
 const panelHostTs = readFileSync(join(here, "..", "src", "panel-host.ts"), "utf8");
+const providersPageTs = readFileSync(join(here, "..", "panel-ui", "pages", "models", "ProvidersPage.tsx"), "utf8");
 
 describe("设置页长标签卡片布局类", () => {
   it("提示音卡的 kv-grid 带专用类（人设卡已移除，2026-12-01 第三批）", () => {
@@ -1162,5 +1163,33 @@ describe("设置页长标签卡片布局类", () => {
     // D(可选):DETAILS.md 表格行同步删。
     const detailsMd = readFileSync(join(here, "..", "DETAILS.md"), "utf8");
     expect(detailsMd).not.toContain("route.session_title");
+  });
+
+  it("浏览器任务 P4 面板入口（2026-12-31）：System One 下拉 + 决策模型分组 + 凭据归属", () => {
+    // ① 兼容供应商页:协议下拉含 System One;非聊天协议不与聊天目录交互。
+    expect(providersPageTs).toContain('<option value="systemone">System One</option>');
+    expect(providersPageTs).toContain('new Set(["anthropic", "systemone"])');
+    expect(providersPageTs).toContain("if (NON_CATALOG_PROTOCOLS.has(form.protocol)) return;");
+    expect(providersPageTs).toContain("System One 决策模型不登记聊天目录");
+    // ② 设置页:二级导航 + 两个 browser section 按既有 sectionCard 机制渲染。
+    expect(panelTs).toContain('{ key: "browser", label: "浏览器任务" }');
+    expect(panelTs).toContain('"browser.decision": {');
+    expect(panelTs).toContain('sectionCard("browser.decision")');
+    expect(panelTs).toContain('sectionCard("browser")');
+    // 导语说清决策模型 Key 归属 as-one provider 凭据池(不读 DSH 凭据中心)。
+    expect(panelTs).toContain("决策模型需在「其他供应商」页新建 protocol=System One 的 provider");
+    expect(panelTs).toContain("归 as-one 凭据池");
+    // ③ 字段已由 P1 登记,面板不重复定义键;keyRef 仅兼容保留(hidden),不暴露明文 Key 框。
+    expect(constantsTs).toContain('key: "browser.decision.provider"');
+    expect(constantsTs).toContain('key: "browser.decision.preset"');
+    expect(constantsTs).toContain('key: "browser.decision.endpoint"');
+    expect(constantsTs).toContain('key: "browser.decision.model"');
+    expect(constantsTs).toContain('key: "browser.decision.timeoutMs"');
+    expect(constantsTs).toContain('key: "browser.observationMode"');
+    const keyRefBlock = constantsTs.slice(
+      constantsTs.indexOf('key: "browser.decision.keyRef"'),
+      constantsTs.indexOf('key: "browser.decision.keyRef"') + 260,
+    );
+    expect(keyRefBlock).toContain("hidden: true");
   });
 });
