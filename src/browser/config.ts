@@ -61,6 +61,9 @@ export const BROWSER_SETTING_KEYS = {
   doneThreshold: "browser.doneThreshold",
   minConfidence: "browser.minConfidence",
   allowRiskyActions: "browser.allowRiskyActions",
+  // 2027-01-01 P1 优化：本地后置条件轮询超时 / 每任务决策调用预算（0=不限）
+  checkTimeoutMs: "browser.checkTimeoutMs",
+  maxDecisionCalls: "browser.maxDecisionCalls",
   // 证据与会话
   pageTree: "browser.pageTree",
   screenshots: "browser.screenshots",
@@ -170,6 +173,10 @@ export interface BrowserConfig {
   doneThreshold: number;
   minConfidence: number;
   allowRiskyActions: boolean;
+  /** 每步后置条件（expect）本地轮询超时（毫秒，200–15000，默认 2000）。 */
+  checkTimeoutMs: number;
+  /** 每任务决策调用上限（含重试/复核调用；0 = 不限制，默认 0）。 */
+  maxDecisionCalls: number;
   pageTree: boolean;
   screenshots: ScreenshotMode;
   keepOpen: boolean;
@@ -221,6 +228,8 @@ export const DEFAULT_CONFIG: BrowserConfig = {
   doneThreshold: 0.6,
   minConfidence: 0.35,
   allowRiskyActions: false,
+  checkTimeoutMs: 2000,
+  maxDecisionCalls: 0,
   pageTree: true,
   screenshots: "final",
   keepOpen: false,
@@ -353,6 +362,8 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
     doneThreshold: clampFloat(g(K.doneThreshold), DEFAULT_CONFIG.doneThreshold, 0, 1),
     minConfidence: clampFloat(g(K.minConfidence), DEFAULT_CONFIG.minConfidence, 0, 1),
     allowRiskyActions: bool(g(K.allowRiskyActions), DEFAULT_CONFIG.allowRiskyActions),
+    checkTimeoutMs: clampInt(g(K.checkTimeoutMs), DEFAULT_CONFIG.checkTimeoutMs, 200, 15000),
+    maxDecisionCalls: clampInt(g(K.maxDecisionCalls), DEFAULT_CONFIG.maxDecisionCalls, 0, 200),
     pageTree: bool(g(K.pageTree), DEFAULT_CONFIG.pageTree),
     screenshots,
     keepOpen: bool(g(K.keepOpen), DEFAULT_CONFIG.keepOpen),
@@ -399,6 +410,8 @@ export function normalizeBrowserConfig(raw: Record<string, unknown> = {}): Brows
   flat[BROWSER_SETTING_KEYS.doneThreshold] = raw.doneThreshold;
   flat[BROWSER_SETTING_KEYS.minConfidence] = raw.minConfidence;
   flat[BROWSER_SETTING_KEYS.allowRiskyActions] = raw.allowRiskyActions;
+  flat[BROWSER_SETTING_KEYS.checkTimeoutMs] = raw.checkTimeoutMs;
+  flat[BROWSER_SETTING_KEYS.maxDecisionCalls] = raw.maxDecisionCalls;
   flat[BROWSER_SETTING_KEYS.pageTree] = raw.pageTree;
   flat[BROWSER_SETTING_KEYS.screenshots] = raw.screenshots;
   flat[BROWSER_SETTING_KEYS.keepOpen] = raw.keepOpen;

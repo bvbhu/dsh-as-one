@@ -779,6 +779,29 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     section: "browser",
   },
   {
+    // 2027-01-01 用户「尝试优化浏览器任务部分」：每步动作后宿主本地轮询后置条件
+    // （expect/check）的超时；只轮询 bsk.sync，不额外调决策模型、不发截图。
+    key: "browser.checkTimeoutMs",
+    def: "2000",
+    kind: "int",
+    label: "浏览器任务 · 后置条件验证超时（毫秒）",
+    min: 200,
+    max: 15000,
+    section: "browser",
+    help: "动作执行后按决策模型选择的 expect 在本地轮询等待（约 200ms 一次）直到条件满足或超时；超时即停并上报「第 k 步未通过本地后置条件」。200–15000，默认 2000。",
+  },
+  {
+    // 每任务累计决策调用上限（含重试/复核调用）；0 = 不限制（现有 maxSteps 仍生效）。
+    key: "browser.maxDecisionCalls",
+    def: "0",
+    kind: "int",
+    label: "浏览器任务 · 决策调用上限（0=不限）",
+    min: 0,
+    max: 200,
+    section: "browser",
+    help: "每任务累计调用的决策模型请求上限（含瞬时错误重试与完成度复核）；超限即停并上报。0 = 不限制。",
+  },
+  {
     key: "browser.pageTree",
     def: "1",
     kind: "bool",

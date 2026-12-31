@@ -7,15 +7,40 @@
 
 import type { BrowserConfig } from "./config.js";
 import type { BskAdapter, BskObservation } from "./bsk-adapter.js";
-import type { DecisionAskArgs, DecisionAskResult } from "./decision-client.js";
+import { DecisionError, type DecisionAskArgs, type DecisionAskResult } from "./decision-client.js";
 import type { ScreenshotRecord } from "./screenshots.js";
 import { buildStepQuestions, buildStepState, collectUrls, collectValues, describeAction, extractRefs, trimObservation, type RefItem } from "./prompt.js";
+import {
+  actionSignature,
+  assessActionRisk,
+  detectSignatureCycle,
+  evaluateExpect,
+  hashBase64,
+  hostAllowed,
+  isTransientDecisionFailure,
+  normalizeAllowedHosts,
+  parseExpectChoice,
+  stateHashOf,
+  type CycleDetection,
+  type ExpectSpec,
+} from "./check.js";
 
-const RISKY_LABEL = /(提交|支付|付款|购买|下单|确认订单|删除|清空|注销|退出登录|退出账号|解绑|转账|提现|确认删除|立即支付|立即购买|submit|pay now|purchase|delete|remove|place order|checkout|sign out|log out|unsubscribe)/i;
+/** 高风险 label 规则已扩到 `check.ts`（RISKY_LABEL）；此处保留旧导出供外部引用。 */
+export { isRiskyActionLabel as isRiskyLabel } from "./check.js";
 
-export function isRiskyLabel(desc: string): boolean {
-  return RISKY_LABEL.test(String(desc || ""));
-}
+/** 2027-01-01 P1 优化常量（借鉴 openSkydive/Mars；见 docs/p5-skydive-clones.md §5）。 */
+/** 连续 N 个动作后状态哈希不变 → 停滞停止（沿用既有 3 步阈值，读类任务 readCompletion 豁免）。 */
+export const STAGNANT_LIMIT = 3;
+/** 循环检测窗口：最近 ≤12 步。 */
+export const CYCLE_WINDOW = 12;
+/** 同一动作签名序列连续重复次数。 */
+export const CYCLE_REPEATS = 3;
+/** 连续 N 轮决策调用失败 → 停止。 */
+export const DECISION_FAILURE_LIMIT = 5;
+/** 单轮决策调用的瞬时错误尝试次数（1 次初始 + 1 次重试）。 */
+export const DECISION_TRANSIENT_ATTEMPTS = 2;
+/** 后置条件本地轮询间隔（毫秒）。 */
+export const CHECK_POLL_MS = 200;
 
 function truncate(text: unknown, max: number): { text: string; truncated: boolean } {
   const value = String(text ?? "");
@@ -37,8 +62,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function errorCodeOf(error: unknown): string {
+  const e = error as { code?: string; name?: string } | null;
+  return String(e?.code || e?.name || "ERROR");
+}
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isBudgetError(error: unknown): boolean {
+  return Boolean(error) && typeof error === "object" && (error as { code?: string }).code === "BUDGET";
+}
+
 /** `tool.cooperate sync` 是只读的；导航后可能与 bfcache / 文档变化短暂竞态，短重试。 */
-async function syncWithRetry(bsk: Pick<BskAdapter, "sync">, sessionId: string, { attempts = 4, baseDelayMs = 500 } = {}): Promise<BskObservation> {
+async function syncWithRetry(
+  bsk: Pick<BskAdapter, "sync">,
+  sessionId: string,
+  { attempts = 4, baseDelayMs = 500, pause = sleep }: { attempts?: number; baseDelayMs?: number; pause?: (ms: number) => Promise<void> } = {},
+): Promise<BskObservation> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
@@ -48,7 +90,7 @@ async function syncWithRetry(bsk: Pick<BskAdapter, "sync">, sessionId: string, {
       const message = error instanceof Error ? error.message : String(error);
       const transient = /back\/forward cache|message channel is closed|wait and synchronize|observation changed|document changed during observation|observe again|control_context_invalid/i.test(message);
       if (!transient || attempt === attempts) throw error;
-      await sleep(baseDelayMs * attempt);
+      await pause(baseDelayMs * attempt);
     }
   }
   throw lastError;
@@ -87,6 +129,21 @@ export interface LoopTraceEntry {
   doneProb?: number;
   confidence?: number;
   result?: Record<string, unknown>;
+  /** 2027-01-01：动作后置条件是否由宿主本地验证通过（true=已验证；false=未验证/未通过/未做）。 */
+  verified?: boolean;
+  /** 后置条件详情：kind/label/passed（true=通过，false=超时未通过，null=无可判定条件或不适用）/waitedMs/attempts/note/skipped。 */
+  check?: {
+    kind: string;
+    label?: string;
+    passed?: boolean | null;
+    waitedMs?: number;
+    attempts?: number;
+    index?: number;
+    note?: string;
+    skipped?: string;
+  };
+  /** 页面状态哈希前 12 位（URL + 规范化文本 + 可选帧哈希）。 */
+  stateHash?: string;
 }
 
 export interface LoopUsage {
@@ -115,6 +172,10 @@ export interface LoopResult {
     screenshot?: ScreenshotRecord;
   };
   error?: { code: string; message: string; effectState?: unknown; data?: unknown };
+  /** 后置条件未通过时的结构化信息（status=escalated）。 */
+  check?: { step: number; kind: string; label: string; passed: boolean; waitedMs?: number };
+  /** 检测到周期循环时的结构化信息（status=escalated）。 */
+  loop?: CycleDetection;
   screenshots?: ScreenshotRecord[];
   keptOpen?: boolean;
   sessionId?: string;
@@ -167,6 +228,12 @@ export interface RunBrowserTaskArgs {
   pageTree?: boolean;
   keepOpen?: boolean;
   now?: () => number;
+  /** 2027-01-01：可注入的 sleep（测试用 fake clock 避免慢测）。 */
+  sleep?: (ms: number) => Promise<void>;
+  /** 2027-01-01：打开/跳转 URL 的主机白名单（空/未给 = 不限制；命中列表才允许）。 */
+  allowedHosts?: string[];
+  /** 2027-01-01：高风险动作批准语义。"acts" 或省略 = 现有逐动作高风险检查；"none" = 强制拒绝自动高风险动作。 */
+  approve?: "acts" | "none";
 }
 
 /** 主循环：失败返回结构化结果，永不因任务失败抛异常。 */
@@ -186,8 +253,18 @@ export async function runBrowserTask({
   pageTree,
   keepOpen,
   now = Date.now,
+  sleep: pauseInput,
+  allowedHosts: allowedHostsInput,
+  approve,
 }: RunBrowserTaskArgs): Promise<LoopResult> {
   const startedAt = now();
+  const pause = pauseInput ?? sleep;
+  const maxDuration = config.maxDurationMs || 180000;
+  const allowedHosts = normalizeAllowedHosts(allowedHostsInput);
+  /** 高风险自动动作是否允许：配置 allowRiskyActions 且任务未传 approve="none"。 */
+  const allowRisky = config.allowRiskyActions && approve !== "none";
+  const checkTimeoutMs = Math.max(200, Math.min(15000, Number(config.checkTimeoutMs) || 2000));
+  const decisionLimit = Math.max(0, Number(config.maxDecisionCalls) || 0);
   const limit = Math.max(1, Math.min(30, Number(maxSteps) || config.maxSteps || 12));
   const shotMode = ["final", "every", "none"].includes(String(screenshots)) ? screenshots : config.screenshots || "final";
   const observeImages = config.decision.observationMode === "text+image";
@@ -205,6 +282,17 @@ export async function runBrowserTask({
   let obs: BskObservation | null = null;
   let finalObs: BskObservation | null = null;
   let lastUrl = "";
+  let lastText = "";
+  let stagnant = 0;
+  let lastStateHash = "";
+  let lastCheckSummary = "";
+  let consecutiveDecisionFailures = 0;
+  const actionSignatures: string[] = [];
+  const stateHashes: string[] = [];
+  /** text+image 的当前视口帧（初始/上一步动作后抓取，供本步决策与状态哈希）。 */
+  let currentFrame: { id: string; format: string; dataBase64: string } | null = null;
+  let lastSentFrameHash = "";
+  let lastFrameChangeStep = 0;
   let cleanupError: string | null = null;
   let result: LoopResult | null = null;
 
@@ -247,6 +335,60 @@ export async function runBrowserTask({
     }
   };
 
+  /**
+   * 决策调用统一入口（2027-01-01 P1）：
+   * - 预算：`browser.maxDecisionCalls`（0=不限）；每次实际 ask（含瞬时错误重试）都计入 usage.calls；
+   * - 瞬时错误（NETWORK/超时、HTTP 408/425/429/5xx、BAD_RESPONSE/FAILED）本轮内重试 1 次
+   *   （总尝试 DECISION_TRANSIENT_ATTEMPTS 次），仍失败再交给外层的「连续 5 轮失败」计数；
+   * - 非瞬时错误（NO_API_KEY/NO_ENDPOINT/NO_MODEL/HTTP 4xx 等）不重试，按旧行为立即停止。
+   */
+  const askDecision = async (args: DecisionAskArgs): Promise<DecisionAskResult> => {
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= DECISION_TRANSIENT_ATTEMPTS; attempt += 1) {
+      if (decisionLimit > 0 && usage.calls >= decisionLimit) {
+        throw new DecisionError("BUDGET", `已达到每任务决策调用上限 ${decisionLimit} 次（含重试/复核调用）`);
+      }
+      usage.calls += 1;
+      try {
+        const res = await decision.ask(args);
+        usage.input_tokens += res.usage?.input_tokens || 0;
+        usage.output_tokens += res.usage?.output_tokens || 0;
+        return res;
+      } catch (error) {
+        lastError = error;
+        const transient = isTransientDecisionFailure(error);
+        if (!transient || attempt === DECISION_TRANSIENT_ATTEMPTS) throw error;
+        logger?.warn?.(`[browser-task] decision call transient failure (attempt ${attempt}/${DECISION_TRANSIENT_ATTEMPTS}): ${errorCodeOf(error)} ${errorMessageOf(error)}`);
+        await pause(250 * attempt);
+      }
+    }
+    throw lastError;
+  };
+
+  const budgetResult = (error: unknown): LoopResult => ({
+    ok: false,
+    status: "escalated",
+    summary: `决策调用已达到每任务上限 ${decisionLimit} 次，任务停止。`,
+    needsHuman: "任务未确认完成；可调大 browser.maxDecisionCalls，或拆分任务后重试。",
+    error: { code: "BUDGET", message: errorMessageOf(error) },
+    steps: trace.length,
+    trace,
+    usage,
+    final: finalize(obs),
+  });
+
+  const decisionFailureResult = (error: unknown, rounds: number): LoopResult => ({
+    ok: false,
+    status: "escalated",
+    summary: `连续 ${rounds} 轮决策调用失败，已停止（最后一次：${errorCodeOf(error)} ${errorMessageOf(error)}）。`,
+    needsHuman: "决策模型连续不可用；请检查决策模型配置、网络或配额后重试。",
+    error: { code: errorCodeOf(error), message: errorMessageOf(error) },
+    steps: trace.length,
+    trace,
+    usage,
+    final: finalize(obs),
+  });
+
   const READ_GOAL = /(读出|读取|查看|确认|是什么|标题|内容|文字|文本|答案|read|extract|what is|title|heading)/i;
   const readGoal = READ_GOAL.test(String(goal || ""));
   const interactionDone = (): boolean => history.some((line) => /^(click|fill|press|back)\b.*→ 成功/.test(line));
@@ -273,7 +415,18 @@ export async function runBrowserTask({
     sessionId = started.sessionId;
 
     const urls = collectUrls({ goal, data, startUrl });
-    if (urls.length) {
+    if (urls.length && allowedHosts.length && !hostAllowed(urls[0]!, allowedHosts)) {
+      // 2027-01-01：allowedHosts 白名单 —— 越界拒绝打开（不发起导航）。
+      result = {
+        ok: false,
+        status: "escalated",
+        summary: `目标 URL 主机不在 allowedHosts 白名单内，已拒绝打开：${urls[0]}`,
+        needsHuman: `allowedHosts 只允许：${allowedHosts.join("、")}；请主模型或用户更换 URL，或由调用方调整白名单。`,
+        steps: trace.length,
+        trace,
+        usage,
+      };
+    } else if (urls.length) {
       const url = urls[0];
       try {
         const nav = await bsk.navigate(sessionId, { url, timeoutMs: 30000 });
@@ -297,6 +450,20 @@ export async function runBrowserTask({
       if (!result && obs && shotMode === "every") await takeShot(0, "initial", obs);
     }
 
+    // 2027-01-01：动作后的页面若跳转到白名单外主机（重定向/点击跳转）→ 停。
+    if (!result && allowedHosts.length && !hostAllowed(obs?.state?.url ? String(obs.state.url) : "", allowedHosts)) {
+      result = {
+        ok: false,
+        status: "escalated",
+        summary: `当前页面主机不在 allowedHosts 白名单内：${String(obs?.state?.url || "(空)")}`,
+        needsHuman: `allowedHosts 只允许：${allowedHosts.join("、")}；请核对后由主模型或用户继续。`,
+        steps: trace.length,
+        trace,
+        usage,
+        final: finalize(obs),
+      };
+    }
+
     if (!result && controlBlocked(obs?.state)) {
       result = {
         ok: false,
@@ -310,15 +477,22 @@ export async function runBrowserTask({
       };
     }
 
-    let lastText = obs?.text || "";
-    let stagnant = 0;
+    // 初始状态：text+image 时先抓一帧（第 1 步决策 & 状态哈希共用；相同帧不重发）。
+    lastText = obs?.text || "";
+    stagnant = 0;
+    if (!result && observeImages) currentFrame = await viewportImage();
+    lastStateHash = stateHashOf({
+      url: obs?.state?.url ? String(obs.state.url) : "",
+      text: obs?.text || "",
+      frameBase64: currentFrame?.dataBase64,
+    });
 
     for (let step = 1; !result && step <= limit; step++) {
-      if (now() - startedAt > (config.maxDurationMs || 180000)) {
+      if (now() - startedAt > maxDuration) {
         result = {
           ok: false,
           status: "timeout",
-          summary: `超过总时长预算 ${config.maxDurationMs || 180000}ms，已停止。`,
+          summary: `超过总时长预算 ${maxDuration}ms，已停止。`,
           needsHuman: "任务未确认完成，可由主模型继续处理。",
           steps: trace.length,
           trace,
@@ -345,6 +519,17 @@ export async function runBrowserTask({
         step,
         maxSteps: limit,
         page: { url: obs?.state?.url ? String(obs.state.url) : undefined, title: obs?.state?.title ? String(obs.state.title) : undefined },
+        // 2027-01-01：上一步是否 verified、预算剩余、是否用户占用。
+        previousCheck: lastCheckSummary || undefined,
+        userOccupied: controlBlocked(obs?.state),
+        budget: {
+          maxSteps: limit,
+          remainingMs: Math.max(0, maxDuration - (now() - startedAt)),
+          maxDurationMs: maxDuration,
+          decisionCalls: usage.calls,
+          maxDecisionCalls: decisionLimit,
+          checkTimeoutMs,
+        },
       });
       if (excludedTargets.size) {
         state += `\n已排除连续失败的目标：${[...excludedTargets].join("、")}（操作未生效，请改用其他可见元素）`;
@@ -354,25 +539,65 @@ export async function runBrowserTask({
       }
       const { questions } = buildStepQuestions({ refs: candidateRefs, values, urls: stepUrls });
 
+      // text+image：当前帧来自上一步动作后（或初始）抓取的视口截图；与上一步发送过的帧
+      // 完全相同 → 不重复发图（images=[]），state 注明「画面自第 n 步未变」。
       let images: DecisionAskArgs["images"] = [];
       if (observeImages) {
-        const shot = await viewportImage();
-        if (shot) {
-          images = [shot];
-          state += "\n当前视口截图：<asset:screenshot>（页面可见区域，用于判断视觉位置、遮挡和布局）";
+        if (currentFrame) {
+          const frameHash = hashBase64(currentFrame.dataBase64);
+          if (lastSentFrameHash && frameHash === lastSentFrameHash) {
+            state += `\n注意：画面自第 ${Math.max(1, lastFrameChangeStep)} 步未变（未重复发送截图），当前只提供文本观测；若判断依赖画面变化，请选择 wait 或带后置条件的动作。`;
+          } else {
+            images = [currentFrame];
+            lastSentFrameHash = frameHash;
+            lastFrameChangeStep = step;
+            state += "\n当前视口截图：<asset:screenshot>（页面可见区域，用于判断视觉位置、遮挡和布局）";
+          }
         }
       }
 
-      let decisionResult: DecisionAskResult;
-      try {
-        decisionResult = await decision.ask({ state, questions, images });
-      } catch (error) {
-        result = errorResult(error, trace, usage);
-        break;
+      // 决策调用：瞬时错误本轮重试 1 次；仍失败则记为连续 1 轮失败，连续 5 轮 → 停止。
+      let decisionResult: DecisionAskResult | null = null;
+      while (decisionResult === null) {
+        try {
+          decisionResult = await askDecision({ state, questions, images });
+          consecutiveDecisionFailures = 0;
+        } catch (error) {
+          if (isBudgetError(error)) {
+            result = budgetResult(error);
+            break;
+          }
+          if (!isTransientDecisionFailure(error)) {
+            // 非瞬时（配置/凭据/参数错误）：不重试、不耗 5 轮，按旧行为立即停止。
+            result = errorResult(error, trace, usage);
+            break;
+          }
+          consecutiveDecisionFailures += 1;
+          const code = errorCodeOf(error);
+          const message = errorMessageOf(error);
+          logger?.warn?.(`[browser-task] decision call failed (round ${consecutiveDecisionFailures}/${DECISION_FAILURE_LIMIT}): ${code} ${message}`);
+          trace.push({ step, action: "decision_failed", result: { error: message, code, consecutiveFailures: consecutiveDecisionFailures } });
+          if (consecutiveDecisionFailures >= DECISION_FAILURE_LIMIT) {
+            result = decisionFailureResult(error, consecutiveDecisionFailures);
+            break;
+          }
+          if (now() - startedAt > maxDuration) {
+            result = {
+              ok: false,
+              status: "timeout",
+              summary: `超过总时长预算 ${maxDuration}ms，已停止。`,
+              needsHuman: "任务未确认完成，可由主模型继续处理。",
+              steps: trace.length,
+              trace,
+              usage,
+              final: finalize(obs),
+            };
+            break;
+          }
+          await pause(Math.min(1000, 200 * consecutiveDecisionFailures));
+        }
       }
-      usage.calls += 1;
-      usage.input_tokens += decisionResult.usage?.input_tokens || 0;
-      usage.output_tokens += decisionResult.usage?.output_tokens || 0;
+      if (result || !decisionResult) break;
 
       let answers = decisionResult.answers || {};
       let doneProb = probability(answers.done?.noul);
@@ -385,18 +610,17 @@ export async function runBrowserTask({
         escalateRetried = true;
         const retryState = `${state}\n\n注意：上一步没有给出可执行的指令。页面观测文本已经包含页面内容，读取/查看类任务不需要额外动作；如果目标已达成请选择 done，只有确实无法继续时才选择 escalate。`;
         try {
-          const retry = await decision.ask({ state: retryState, questions, images });
-          usage.calls += 1;
-          usage.input_tokens += retry.usage?.input_tokens || 0;
-          usage.output_tokens += retry.usage?.output_tokens || 0;
+          const retry = await askDecision({ state: retryState, questions, images });
           answers = retry.answers || {};
           doneProb = probability(answers.done?.noul);
           action = String(answers.action?.choice || "");
           actionConfidence = probability(answers.action?.confidence);
         } catch (error) {
+          if (isBudgetError(error)) { result = budgetResult(error); break; }
           logger?.warn?.(`[browser-task] escalate re-check failed: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
+      if (result) break;
 
       if (
         action
@@ -408,10 +632,7 @@ export async function runBrowserTask({
         confidenceRetried = true;
         const retryState = `${state}\n\n注意：你上一次选择的动作（${action}）置信度只有 ${actionConfidence.toFixed(2)}，低于阈值 ${config.minConfidence}。请重新判断：如果页面已经显示任务所需的信息（读取/查看类任务），请选择 read 或 done；否则请选择更有把握的下一步动作。`;
         try {
-          const retry = await decision.ask({ state: retryState, questions, images });
-          usage.calls += 1;
-          usage.input_tokens += retry.usage?.input_tokens || 0;
-          usage.output_tokens += retry.usage?.output_tokens || 0;
+          const retry = await askDecision({ state: retryState, questions, images });
           const retryAnswers = retry.answers || {};
           const retryAction = String(retryAnswers.action?.choice || "");
           if (retryAction && questions.action.criteria[retryAction]) {
@@ -421,17 +642,16 @@ export async function runBrowserTask({
             actionConfidence = probability(retryAnswers.action?.confidence);
           }
         } catch (error) {
+          if (isBudgetError(error)) { result = budgetResult(error); break; }
           logger?.warn?.(`[browser-task] confidence re-check failed: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
+      if (result) break;
 
       if (action === "done" && doneProb < doneThreshold) {
         const verifyState = `${state}\n\n注意：你上一次选择了 done，但完成概率只有 ${doneProb.toFixed(2)}，低于阈值 ${doneThreshold}。如果任务尚未真正完成，请选择下一步操作；如果确实已完成，请再次选择 done。`;
         try {
-          const verify = await decision.ask({ state: verifyState, questions, images });
-          usage.calls += 1;
-          usage.input_tokens += verify.usage?.input_tokens || 0;
-          usage.output_tokens += verify.usage?.output_tokens || 0;
+          const verify = await askDecision({ state: verifyState, questions, images });
           const verifyAnswers = verify.answers || {};
           const verifyAction = String(verifyAnswers.action?.choice || "");
           const verifyProb = probability(verifyAnswers.done?.noul);
@@ -447,12 +667,17 @@ export async function runBrowserTask({
             weakDone = verifyProb < doneThreshold;
           }
         } catch (error) {
+          if (isBudgetError(error)) { result = budgetResult(error); break; }
           logger?.warn?.(`[browser-task] done verification failed: ${error instanceof Error ? error.message : String(error)}`);
           weakDone = true;
         }
       }
+      if (result) break;
 
       const done = action === "done" && (doneProb >= doneThreshold || weakDone);
+
+      // 后置条件（expect）：2027-01-01 P1 —— 动作后本地轮询验证；缺失/非法 → none（sent, not verified，不阻断）。
+      const expectSpec: ExpectSpec = parseExpectChoice(answers.expect?.choice, values, stepUrls);
 
       const entry: LoopTraceEntry = {
         step,
@@ -584,6 +809,19 @@ export async function runBrowserTask({
         }
         entry.urlIndex = Number(match[1]);
         openUrl = stepUrls[entry.urlIndex];
+        if (allowedHosts.length && !hostAllowed(openUrl || "", allowedHosts)) {
+          result = {
+            ok: false,
+            status: "escalated",
+            summary: `拒绝打开不在 allowedHosts 白名单内的 URL：${openUrl}`,
+            needsHuman: `allowedHosts 只允许：${allowedHosts.join("、")}；请选择其它 URL 或由调用方调整白名单。`,
+            steps: trace.length,
+            trace,
+            usage,
+            final: finalize(obs),
+          };
+          break;
+        }
       }
 
       let pressKey: string | undefined;
@@ -605,14 +843,23 @@ export async function runBrowserTask({
         pressKey = choice;
       }
 
-      if ((action === "click" || action === "press") && !config.allowRiskyActions) {
-        const targetInfo = refs.find((ref: RefItem) => ref.ref === target);
-        if (targetInfo && isRiskyLabel(targetInfo.desc)) {
+      // 风险动作（2027-01-01 扩充）：label 规则 + 结构信号（凭据/支付输入框、消息框按 Enter）。
+      // 结构信号不依赖模型对动作的描述放行：凭据输入恒拦；其余在 allowRiskyActions（且 approve!="none"）时放行。
+      {
+        const targetInfo = target ? refs.find((ref: RefItem) => ref.ref === target) : undefined;
+        const risk = assessActionRisk({
+          action,
+          targetRef: target,
+          targetDesc: targetInfo?.desc ?? "",
+          pressKey,
+          allowRiskyActions: allowRisky,
+        });
+        if (risk) {
           result = {
             ok: false,
             status: "escalated",
-            summary: `拒绝自动点击高风险元素 ${target}（${targetInfo.desc}）。`,
-            needsHuman: "该点击可能提交、支付、删除或造成不可逆后果；请主模型或用户确认后手动继续。",
+            summary: risk.summary,
+            needsHuman: risk.needsHuman,
             steps: trace.length,
             trace,
             usage,
@@ -651,6 +898,12 @@ export async function runBrowserTask({
         break;
       }
 
+      // 动作前状态（state_changed 后置条件的对照基准）。
+      const preAction = {
+        url: obs?.state?.url ? String(obs.state.url) : "",
+        text: obs?.text || "",
+      };
+      let actionErrored = false;
       try {
         let actionResult: unknown;
         switch (action) {
@@ -702,9 +955,55 @@ export async function runBrowserTask({
         history[history.length - 1] += " → 未生效（动作被拒绝，请换一个目标或动作）";
         const failKey = target || action;
         failedTargets.set(failKey, invisible ? 2 : (failedTargets.get(failKey) || 0) + 1);
+        actionErrored = true;
       }
 
-      obs = await syncWithRetry(bsk, sessionId);
+      obs = await syncWithRetry(bsk, sessionId, { pause });
+      // 动作后置条件（expect）本地轮询：约 200ms 一次直到满足或超时；只轮询 bsk.sync，不调决策模型、不发图。
+      // 动作本身报错/被拒（provenNoEffect）：按现有逻辑换目标继续，跳过后置条件验证并标 skipped。
+      let checkOutcome: { passed: boolean; waitedMs: number; attempts: number } | null = null;
+      if (actionErrored) {
+        entry.verified = false;
+        entry.check = { kind: expectSpec.kind, label: expectSpec.label, passed: null, skipped: "action_error" };
+      } else if (!expectSpec.valid || expectSpec.kind === "none") {
+        entry.verified = false;
+        entry.check = { kind: "none", label: expectSpec.label, passed: null, note: "sent, not verified" };
+      } else {
+        const pollStart = now();
+        let attempts = 0;
+        let passed = false;
+        for (;;) {
+          attempts += 1;
+          const curUrl = obs?.state?.url ? String(obs.state.url) : "";
+          if (evaluateExpect(expectSpec, preAction, { url: curUrl, text: obs?.text || "" })) {
+            passed = true;
+            break;
+          }
+          const elapsed = now() - pollStart;
+          if (elapsed >= checkTimeoutMs || controlBlocked(obs?.state)) break;
+          await pause(Math.min(CHECK_POLL_MS, Math.max(1, checkTimeoutMs - elapsed)));
+          try {
+            obs = await syncWithRetry(bsk, sessionId, { pause });
+          } catch (error) {
+            logger?.warn?.(`[browser-task] check poll sync failed: ${errorMessageOf(error)}`);
+            break;
+          }
+        }
+        const waitedMs = Math.max(0, now() - pollStart);
+        checkOutcome = { passed, waitedMs, attempts };
+        entry.verified = passed;
+        entry.check = {
+          kind: expectSpec.kind,
+          label: expectSpec.label,
+          passed,
+          waitedMs,
+          attempts,
+          ...(typeof expectSpec.index === "number" ? { index: expectSpec.index } : {}),
+        };
+        history[history.length - 1] += passed
+          ? `（后置条件「${expectSpec.label}」已本地验证，等待 ${waitedMs}ms）`
+          : `（后置条件「${expectSpec.label}」未通过，等待 ${waitedMs}ms）`;
+      }
       finalObs = obs;
       const currentUrl = obs?.state?.url ? String(obs.state.url) : "";
       if (currentUrl !== lastUrl) {
@@ -727,15 +1026,62 @@ export async function runBrowserTask({
         break;
       }
 
+      // 后置条件未通过 → 停止并上报「第 k 步未通过本地后置条件」，不继续下一步、不自动重放。
+      if (checkOutcome && !checkOutcome.passed) {
+        result = {
+          ok: false,
+          status: "escalated",
+          summary: `第 ${step} 步未通过本地后置条件：${expectSpec.label}（等待 ${checkOutcome.waitedMs}ms 超时；动作已执行，页面未出现预期变化）。`,
+          needsHuman: `第 ${step} 步动作 ${action}${target ? ` ${target}` : ""} 已执行，但本地后置条件未在 ${checkTimeoutMs}ms 内满足；请核对页面后由主模型或用户继续（不要自动重放该动作）。`,
+          check: { step, kind: expectSpec.kind, label: expectSpec.label, passed: false, waitedMs: checkOutcome.waitedMs },
+          error: { code: "CHECK_FAILED", message: `后置条件未通过：${expectSpec.label}` },
+          steps: trace.length,
+          trace,
+          usage,
+          final: finalize(obs),
+        };
+        break;
+      }
+
+      // allowedHosts：动作后页面若跳到白名单外主机（点击跳转/重定向）→ 停。
+      if (allowedHosts.length && !hostAllowed(currentUrl, allowedHosts)) {
+        result = {
+          ok: false,
+          status: "escalated",
+          summary: `页面跳转到不在 allowedHosts 白名单内的主机，已停止：${currentUrl || "(空)"}`,
+          needsHuman: `allowedHosts 只允许：${allowedHosts.join("、")}；请核对后由主模型或用户继续。`,
+          steps: trace.length,
+          trace,
+          usage,
+          final: finalize(obs),
+        };
+        break;
+      }
+
+      // ── 状态哈希（2027-01-01）：URL + 规范化 VOM 文本 +（text+image 时）动作后的当前帧哈希 ──
+      // 动作后的新帧同时留给下一步决策复用（相同帧不重复发图）。
+      if (observeImages) currentFrame = await viewportImage();
       const text = obs?.text || "";
       const textChanged = text !== lastText;
-      if (textChanged) {
+      if (textChanged) lastText = text;
+      const stateHash = stateHashOf({ url: currentUrl, text, frameBase64: currentFrame?.dataBase64 });
+      const stateChanged = stateHash !== lastStateHash;
+      if (stateChanged) {
         stagnant = 0;
-        lastText = text;
+        lastStateHash = stateHash;
         scrollNudge = false;
       } else if (["click", "fill", "press", "scroll_down", "scroll_up"].includes(action) && !entry.result?.error) {
         stagnant += 1;
       }
+      entry.stateHash = stateHash.slice(0, 12);
+      actionSignatures.push(actionSignature({ action, target, key: pressKey, valueIndex: entry.valueIndex, urlIndex: entry.urlIndex }));
+      stateHashes.push(stateHash);
+      lastCheckSummary = entry.verified
+        ? `第 ${step} 步 ${action}${target ? ` ${target}` : ""} 成功，后置条件「${expectSpec.label}」已本地验证（verified，等待 ${entry.check?.waitedMs ?? 0}ms）。`
+        : entry.check?.skipped
+          ? `第 ${step} 步 ${action}${target ? ` ${target}` : ""} 动作报错/被拒，未做后置条件验证（sent, not verified）。`
+          : `第 ${step} 步 ${action}${target ? ` ${target}` : ""} 成功，但未验证（sent, not verified）。`;
+
       if ((action === "scroll_down" || action === "scroll_up") && !textChanged) {
         scrollNudge = true;
         history[history.length - 1] += "（滚动后观测未变化——页面内容已在观测中）";
@@ -747,12 +1093,28 @@ export async function runBrowserTask({
           }
         }
       }
-      if (stagnant >= 3) {
+      if (stagnant >= STAGNANT_LIMIT) {
         result = readCompletion(obs) || {
           ok: false,
           status: "escalated",
-          summary: "连续 3 步页面没有变化，已停止以避免无效循环。",
+          summary: `连续 ${STAGNANT_LIMIT} 步页面状态没有变化（URL、页面文本${observeImages ? "、画面" : ""}均未变化），已停止以避免无效循环。`,
           needsHuman: "任务未完成，请主模型或用户根据当前页面继续处理。",
+          steps: trace.length,
+          trace,
+          usage,
+          final: finalize(obs),
+        };
+        break;
+      }
+      // 周期循环检测（2027-01-01）：最近 ≤12 步的动作签名序列重复 3 次且相位对齐的状态哈希相同。
+      const cycle = detectSignatureCycle(actionSignatures, stateHashes, { window: CYCLE_WINDOW, repeats: CYCLE_REPEATS });
+      if (cycle) {
+        result = readCompletion(obs) || {
+          ok: false,
+          status: "escalated",
+          summary: `检测到循环：最近 ${cycle.length} 步的动作序列（周期 ${cycle.period}）重复 ${cycle.repeats} 次且页面状态相同，已停止以避免无效循环。`,
+          needsHuman: "任务未完成；页面回到了相同状态，请在当前页面换一种做法，或由主模型/用户接管。",
+          loop: cycle,
           steps: trace.length,
           trace,
           usage,
@@ -777,7 +1139,7 @@ export async function runBrowserTask({
 
     if (!result.ok && sessionId) {
       try {
-        const refreshed = await syncWithRetry(bsk, sessionId, { attempts: 2, baseDelayMs: 400 });
+        const refreshed = await syncWithRetry(bsk, sessionId, { attempts: 2, baseDelayMs: 400, pause });
         if (refreshed) {
           obs = refreshed;
           finalObs = refreshed;
@@ -794,7 +1156,7 @@ export async function runBrowserTask({
     result = errorResult(error, trace, usage);
     if (sessionId) {
       try {
-        const refreshed = await syncWithRetry(bsk, sessionId, { attempts: 2, baseDelayMs: 400 });
+        const refreshed = await syncWithRetry(bsk, sessionId, { attempts: 2, baseDelayMs: 400, pause });
         if (refreshed) {
           obs = refreshed;
           finalObs = refreshed;
