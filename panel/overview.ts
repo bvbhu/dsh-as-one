@@ -1991,6 +1991,49 @@ function validateSettingWrites(
       if (writes.some((w) => w.key.startsWith("scheduler.rules") || w.key === "scheduler.window_profiles")) {
         ctx.syncRegistry();
       }
+      // 压缩摘要（2026-12-31 用户定案）：`route.compact` 不再做网关重路由，
+      // 保存时把所选聚合模型写进 DSH `compaction-basic` 行（summarizationProvider
+      // =as-one + summarizationModel=该模型）；清空则 unset 两个字段，回落 DSH
+      // 默认（会话当前模型）。as-one 压缩增强（quilt）仍读 setting 表的 route.compact。
+      //
+      // 写失败如实报错：此时 as-one setting 表已落库（压缩增强仍会用新值），
+      // 但 DSH 侧摘要模型没改 —— 不能假装成功。桥不可用（Electron 面板 / 纯单测 /
+      // 老宿主没有宿主桥）时跳过，不报错。宿主桥怎么落到 DSH 配置行见
+      // src/dsh-compaction-bridge.ts（当前 DSH 的 compaction-basic 无 volatile
+      // 字段，settings.mutate 写不了 → 桥走 configEditor.edit）。
+      const compactWrite = writes.find((w) => w.key === "route.compact");
+      if (compactWrite !== undefined) {
+        const bridge = ctx.dshSettings;
+        const mutate = bridge?.mutate;
+        if (typeof mutate === "function") {
+          const model = compactWrite.value.trim();
+          // op 名与 DSH dsh-settings 的 applyPathOp 对齐：set / unset。
+          // 只改这两个字段，compaction-basic 行的其它配置（modelPolicies 等）原样保留。
+          const ops: Array<{ op: "set" | "unset"; path: string[]; value?: unknown }> =
+            model === ""
+              ? [
+                  { op: "unset", path: ["summarizationProvider"] },
+                  { op: "unset", path: ["summarizationModel"] },
+                ]
+              : [
+                  { op: "set", path: ["summarizationProvider"], value: "as-one" },
+                  { op: "set", path: ["summarizationModel"], value: model },
+                ];
+          try {
+            // mutate 可能是 async（dsh-settings 返回 Promise），必须 await 才能
+            // 把写入失败如实反馈给设置页；call 保留宿主对象上的 this。
+            await mutate.call(bridge, "compaction-basic", ops);
+          } catch (err) {
+            return {
+              ok: false,
+              message: `as-one 设置已保存，但写入 DSH compaction-basic 配置失败：${
+                err instanceof Error ? err.message : String(err)
+              }（DSH 侧压缩模型未改）`,
+              changed: writes.map((w) => w.key),
+            };
+          }
+        }
+      }
       const changed = writes.map((w) => w.key);
       return {
         ok: true,

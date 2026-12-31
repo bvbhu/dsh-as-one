@@ -45,6 +45,25 @@ export interface GatewayState {
   error: string | null;
 }
 
+/**
+ * DSH `compaction-basic` 行的写入窄口（面板只用到写这一行）。
+ *
+ * op 名与 DSH `dsh-settings` 的 `applyPathOp` 对齐：`set`（带 value）/ `unset`
+ * （移除字段，回落宿主默认）。`mutate(ns, ops)` 的 `ns` 是 profile 行 id；
+ * 返回 Promise，调用方必须 await。面板包不 import 宿主，故只声明最小形状。
+ *
+ * ⚠️ 宿主装配层给的实现是 `src/dsh-compaction-bridge.ts` 的窄桥：DSH 的
+ * `settings.mutate` 只接受 volatile 字段，而 `compaction-basic` 行没有 volatile
+ * 字段 → 桥当前走 DSH `configEditor.edit` 持久化并 reconcile 该行（未来 DSH 若
+ * 把字段标成 volatile，桥会优先走 `settings.mutate`）。
+ */
+export interface DshSettingsBridge {
+  mutate?: (
+    ns: string,
+    ops: Array<{ op: "set" | "unset"; path: string[]; value?: unknown }>,
+  ) => Promise<unknown> | unknown;
+}
+
 export interface PanelContext {
   db: AsOneDatabase;
   registry: ProviderRegistry;
@@ -126,6 +145,15 @@ export interface PanelContext {
    * 旧宿主/纯面板测试没有它时静默跳过（可选）。
    */
   notifyModelsUpdated?: (provider: string) => void;
+  /**
+   * DSH `compaction-basic` 写入桥（2026-12-31 用户定案）：`route.compact` 保存
+   * 时经 `mutate("compaction-basic", ops)` 写宿主 `compaction-basic` 行的
+   * summarizationProvider / summarizationModel，不再做网关重路由。
+   *
+   * 为什么是可选窄口：面板包不能依赖宿主；Electron 面板 / 纯单测没有宿主桥时
+   * 静默跳过（只写 as-one setting 表，不报错）。
+   */
+  dshSettings?: DshSettingsBridge;
   /**
    * Bot 绑定表能力（用户 2026-11-27/29 定案：`~/.as-one/bot-bindings.json` 为唯一真源）。
    *

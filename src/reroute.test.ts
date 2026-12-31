@@ -9,6 +9,9 @@
  *    模型没换"的半个重路由);
  * 4. **2026-12-29 用户定案:会话标题不再重路由** —— `purpose:"session-title"`
  *    一律按原模型走,即使设置表里残留 `route.session_title`(自然失效,不删库)。
+ * 5. **2026-12-31 用户定案:压缩摘要不再重路由** —— `purpose:"compaction"`
+ *    一律按原模型走(压缩模型改由 DSH `compaction-basic` 配置控制),即使设置
+ *    表里残留 `route.compact` 也不影响重路由(as-one 压缩增强仍读它)。
  */
 
 import { describe, expect, it } from "vitest";
@@ -128,32 +131,38 @@ describe("normalizeReroutes", () => {
   it("去空白、忽略空串、接受 kebab / snake 别名", () => {
     expect(
       normalizeReroutes({
-        compact: "  free  ",
-        "image-parse": "vision-a",
+        vision: "  vision-a  ",
+        "image-parse": "vision-b",
       }),
-    ).toEqual({ compact: "free", vision: "vision-a" });
+    ).toEqual({ vision: "vision-a" });
+    expect(normalizeReroutes({ "image-parse": "vision-a" })).toEqual({ vision: "vision-a" });
+    // 2026-12-31:compact 不再重路由(改为写 DSH compaction-basic),normalize 不认。
+    expect(normalizeReroutes({ compact: "free" })).toEqual({});
     // 2026-12-29:session-title 键不再被 normalizeReroutes 接受(自然忽略)。
     expect(
-      normalizeReroutes({ compact: "free", "session-title": "cheap", session_title: "cheap2" }),
-    ).toEqual({ compact: "free" });
-    expect(normalizeReroutes({ compact: "   " })).toEqual({});
+      normalizeReroutes({ "session-title": "cheap", session_title: "cheap2" }),
+    ).toEqual({});
+    expect(normalizeReroutes({ vision: "   " })).toEqual({});
   });
 
   it("rerouteCount 只数非空项", () => {
     expect(rerouteCount({})).toBe(0);
-    expect(rerouteCount({ compact: "free", vision: "" })).toBe(1);
+    expect(rerouteCount({ vision: "vis" })).toBe(1);
+    expect(rerouteCount({ vision: "" })).toBe(0);
   });
 });
 
 describe("rerouteSettingsFrom", () => {
-  it("键名与设置页一致,空串 = 不重路由", () => {
+  it("键名与设置页一致,空串 = 不重路由;旧 route.compact 自然失效", () => {
     const table: Record<string, string | null> = {
       "route.compact": " free ",
-      "route.vision": "",
+      "route.vision": " vis ",
       // 2026-12-29:旧库值仍在表里也不读(自然失效) —— 断言它**不影响**结果。
       "route.session_title": "cheap",
     };
-    expect(rerouteSettingsFrom((k) => table[k] ?? null)).toEqual({ compact: "free" });
+    // 2026-12-31:route.compact 不再读入重路由(改为写 DSH compaction-basic,
+    // 仍供 as-one 压缩增强用);旧库值不删、自然失效。
+    expect(rerouteSettingsFrom((k) => table[k] ?? null)).toEqual({ vision: "vis" });
   });
 
   it("没有读口 / 全空 → 空设置", () => {
@@ -163,23 +172,25 @@ describe("rerouteSettingsFrom", () => {
 });
 
 describe("rerouteModel", () => {
-  const routes = { compact: "free", vision: "vis" };
+  const routes = { vision: "vis" };
 
   it("按 purpose 取对应的设置项", () => {
-    expect(rerouteModel(routes, "compaction")).toBe("free");
     expect(rerouteModel(routes, "vision")).toBe("vis");
   });
 
   it("没配 / 认不出的 purpose → 不重路由", () => {
-    expect(rerouteModel(undefined, "compaction")).toBeUndefined();
-    expect(rerouteModel({}, "compaction")).toBeUndefined();
+    expect(rerouteModel(undefined, "vision")).toBeUndefined();
+    expect(rerouteModel({}, "vision")).toBeUndefined();
     expect(rerouteModel(routes, undefined)).toBeUndefined();
     // 宿主以后新增的用途:不认就是不换模型。
     expect(rerouteModel(routes, "some-future-purpose")).toBeUndefined();
     // 2026-12-29 定案:会话标题**永远不重路由**(DSH 自带「辅助模型」)。
     expect(rerouteModel(routes, "session-title")).toBeUndefined();
     expect(rerouteModel({ sessionTitle: "cheap" } as unknown as RerouteSettings, "session-title")).toBeUndefined();
-    expect(rerouteModel({ compact: "  " }, "compaction")).toBeUndefined();
+    // 2026-12-31 定案:压缩摘要**永远不重路由**(改为写 DSH compaction-basic)。
+    expect(rerouteModel(routes, "compaction")).toBeUndefined();
+    expect(rerouteModel({ compact: "free" } as unknown as RerouteSettings, "compaction")).toBeUndefined();
+    expect(rerouteModel({ vision: "  " }, "vision")).toBeUndefined();
   });
 });
 
@@ -200,17 +211,17 @@ describe("AsOneLlmAdapter 重路由", () => {
       } as unknown as AsOneRuntime,
       { reroutes: () => current },
     );
-    await drain(live.stream(options("compaction")));
+    await drain(live.stream(options("vision")));
     expect(captured.stream[0]?.model).toBe("auto");
-    current = { compact: "free" };
-    await drain(live.stream(options("compaction")));
-    // 压缩摘要重路由走**分块 complete**(不是普通流)—— 断言切到 free 车道。
-    expect(captured.complete[0]?.model).toBe("free");
+    current = { vision: "free" };
+    await drain(live.stream(options("vision")));
+    // 图像解析重路由走普通 stream —— 断言切到 free 车道。
+    expect(captured.stream[1]?.model).toBe("free");
   });
 
   it("默认(未配置):purpose 不改变任何东西", async () => {
     const { adapter, captured } = fixture();
-    await drain(adapter().stream(options("compaction")));
+    await drain(adapter().stream(options("vision")));
     const req = captured.stream[0];
     expect(req?.model).toBe("auto");
     // 会话号 = 客户端给的,不加后缀
@@ -222,16 +233,14 @@ describe("AsOneLlmAdapter 重路由", () => {
     expect(captured.complete).toHaveLength(0);
   });
 
-  it("配了 compact:purpose=compaction 切车道 + 隔离会话号 + 丢工具 + 图占位 + 分块摘要", async () => {
+  it("配了 vision:purpose=vision 切车道 + 隔离会话号 + 丢工具 + 图占位", async () => {
     const { adapter, captured } = fixture();
-    await drain(adapter({ compact: "free" }).stream(options("compaction")));
-    expect(captured.complete.length).toBeGreaterThan(0);
-    const req = captured.complete[0];
+    await drain(adapter({ vision: "free" }).stream(options("vision")));
+    expect(captured.complete).toHaveLength(0);
+    const req = captured.stream[0];
     expect(req?.model).toBe("free");
-    // 会话号 = 客户端号 + 车道后缀 + **块序号**。块序号是 2026-11-14 提速加的:
-    // 并发出去的几块共用同一条亲和键时,会被路由器排到同一个凭据上串行(那个
-    // 凭据 `concurrency=1` 时后几块直接 all_busy),等于白加并发。
-    expect(req?.extra?.session_id).toMatch(/^s1:compaction#\d+$/);
+    // 会话号 = 客户端号 + 车道后缀(与用户会话的亲和 pin 隔离)。
+    expect(req?.extra?.session_id).toBe("s1:vision");
     expect(req?.tools).toBeUndefined();
     // 图片没有被读成 base64,而是留下了可寻址占位
     const body = JSON.stringify(req?.messages ?? []);
@@ -250,9 +259,21 @@ describe("AsOneLlmAdapter 重路由", () => {
     expect(captured.complete).toHaveLength(0);
   });
 
+  it("压缩摘要不再重路由:即便注入旧 compact 设置也按原模型走(2026-12-31 定案)", async () => {
+    const { adapter, captured } = fixture();
+    // 旧形状(含 compact)—— adapter 侧不认,请求逐字按原模型走、不做分块。
+    // 压缩模型现在由 DSH compaction-basic 的 summarizationModel 决定。
+    await drain(adapter({ compact: "free" } as unknown as RerouteSettings).stream(options("compaction")));
+    const req = captured.stream[0];
+    expect(req?.model).toBe("auto");
+    expect(req?.extra?.session_id).toBe("s1");
+    expect(req?.tools?.length).toBe(1);
+    expect(captured.complete).toHaveLength(0);
+  });
+
   it("配了但模型不存在:整体回落原模型(不产生半个重路由)", async () => {
     const { adapter, captured } = fixture();
-    await drain(adapter({ compact: "ghost" }).stream(options("compaction")));
+    await drain(adapter({ vision: "ghost" }).stream(options("vision")));
     const req = captured.stream[0];
     expect(req?.model).toBe("auto");
     expect(req?.extra?.session_id).toBe("s1");

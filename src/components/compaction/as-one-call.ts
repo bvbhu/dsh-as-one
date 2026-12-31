@@ -15,9 +15,10 @@
  * 因此翻译规则：
  * - `provider` = `as-one`；
  * - `model` = `provider/model`（组件锁定真实成员时）或原样（已是逻辑名/完整键）；
- * - **去掉 `purpose: "compaction"`** —— 否则适配器会按 `route.compact` 再重路由 +
- *   再走一遍 compactStream 二次分块，锁不住成员（用户定案：组件选中的成员即实际
- *   调用成员）。组件自己已经把压缩提示词写进 messages，适配器当普通请求直连即可。
+ * - **去掉 `purpose: "compaction"`** —— 否则适配器会再走一遍 compactStream 安全网
+ *   二次分块（压缩摘要已不再重路由，2026-12-31 定案），锁不住成员（用户定案：
+ *   组件选中的成员即实际调用成员）。组件自己已经把压缩提示词写进 messages，
+ *   适配器当普通请求直连即可。
  *
  * @module src/components/compaction/as-one-call
  */
@@ -44,7 +45,7 @@ export function toAsOneStreamOptions(
     : provider !== "" && model !== ""
       ? `${provider}/${model}`
       : model;
-  // 去掉 purpose：不要让适配器再触发重路由 / compactStream 二次分块。
+  // 去掉 purpose：不要让适配器再触发 compactStream 安全网二次分块。
   const { purpose: _drop, ...rest } = options;
   void _drop;
   return { ...rest, provider: asOneProvider, model: key };

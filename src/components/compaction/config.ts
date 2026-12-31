@@ -325,6 +325,9 @@ export function readCompactionConfig(getSetting: (key: string) => string | null)
   //   - 聚合模型复用辅助请求路由卡的 `route.compact`（唯一真源，不再有 compaction.logicalModel）；
   //   - tiers 由该聚合模型的 members 自动推导（不再有 compaction.tiers JSON）；
   //   - 恒启用（不再有 compaction.enabled 开关）：选了压缩聚合模型就生效。
+  // 2026-12-31 用户定案：`route.compact` 保存时同时写 DSH `compaction-basic`
+  // （summarizationProvider=as-one + summarizationModel=该模型）；压缩增强本身
+  // 仍读这个键作聚合模型（不再依赖网关重路由——适配器已不按 compaction 重路由）。
   const logicalModel = (getSetting("route.compact") ?? "").trim();
   return {
     enabled: logicalModel !== "",

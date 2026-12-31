@@ -2483,11 +2483,11 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
         <div className="card-head">
           <h2>辅助请求路由</h2>
         </div>
-        {/* 2026-12-29 EditHere 导语:说清作用域 —— 只重路由进入网关的请求;
-            DSH 自身的辅助模型(会话标题等)在 DSH 设置里配。 */}
-        <p className="setting-card-intro">这里的重路由只作用于进入 as-one 网关的请求；DSH 自身的辅助模型（如会话标题）请在 DSH 设置里配置。</p>
+        {/* 2026-12-29 EditHere 导语:说清作用域;2026-12-31 起压缩摘要改为写
+            DSH compaction-basic,不再走网关重路由 —— 导语同步更新。 */}
+        <p className="setting-card-intro">「图片解析」只作用于进入 as-one 网关的请求；「压缩摘要」保存时写入 DSH 的 compaction-basic 配置（不再走网关重路由）。DSH 自身的辅助模型（如会话标题）请在 DSH 设置里配置。</p>
         <div className="kv-grid">
-          {/* 两条重路由车道(会话标题 2026-12-29 移除) */}
+          {/* 两条辅助请求设置(会话标题 2026-12-29 移除;route.compact 2026-12-31 起写 DSH 配置、不再重路由) */}
           {routeSpecs.map((spec) => {
             const value = draft.route?.[spec.key] ?? "";
             // 历史值(库里配的、但当前聚合模型列表里没有)也要留在选项里,
@@ -2501,7 +2501,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
                     label={spec.label}
                     value={value}
                     busy={busy}
-                    emptyLabel="不重路由"
+                    emptyLabel={spec.key === "route.compact" ? "跟随会话当前模型" : "不重路由"}
                     options={options.map((name) => ({ value: name, label: labelOf(name) }))}
                     onChange={(next) => setValue("route", spec, next)}
                   />
@@ -2528,7 +2528,9 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
   /* ── 辅助请求路由(route.*)─────────────────────────────────────── */
 
   /**
-   * 两张「车道」的字段键 —— 与 `src/reroute.ts` 的 `REROUTE_SETTING_KEYS` 逐字对应。
+   * 两张辅助请求设置的字段键 —— `route.vision` 与 `src/reroute.ts` 的
+   * `REROUTE_SETTING_KEYS` 逐字对应；`route.compact` 2026-12-31 起改为写 DSH
+   * `compaction-basic` 配置（不再重路由），但仍在这张卡里渲染、仍供 as-one 压缩增强用。
    *
    * 为什么单独开一张卡:这两个键 2026-11-14 之前只在 `SETTING_FIELDS` 里登记过、
    * 页面上**从来没有渲染入口**(`sectionCard` 只认 external_refresh / retry / ui),

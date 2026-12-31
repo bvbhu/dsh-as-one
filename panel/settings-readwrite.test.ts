@@ -371,3 +371,103 @@ describe("bot_setting 读写", () => {
     expect(setting.rows.size).toBe(0);
   });
 });
+
+describe("saveSettings · route.compact 写 DSH compaction-basic（2026-12-31 定案）", () => {
+  type MutateCall = { ns: string; ops: Array<{ op: string; path: string[]; value?: unknown }> };
+
+  function bridgeOf(
+    calls: MutateCall[],
+    fail?: Error,
+  ): NonNullable<PanelContext["dshSettings"]> {
+    return {
+      async mutate(ns, ops) {
+        calls.push({ ns, ops });
+        if (fail) throw fail;
+        return { ok: true };
+      },
+    };
+  }
+
+  function domWith(
+    setting: RepoFake,
+    bridge?: NonNullable<PanelContext["dshSettings"]>,
+  ): ReturnType<typeof createOverviewDomain> {
+    const ctx = { ...ctxWith(setting, makeRepo()), ...(bridge ? { dshSettings: bridge } : {}) };
+    return createOverviewDomain(ctx as PanelContext, deps);
+  }
+
+  it("非空值：await mutate(\"compaction-basic\", set provider=as-one + set model=所选聚合模型)", async () => {
+    const setting = makeRepo();
+    const calls: MutateCall[] = [];
+    const dom = domWith(setting, bridgeOf(calls));
+    const res = await dom.methods.saveSettings({ "route.compact": "  free  " });
+    expect(res.ok).toBe(true);
+    // as-one setting 表照旧落库（压缩增强仍读它）。
+    expect(setting.rows.get("route.compact")).toBe("  free  ");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.ns).toBe("compaction-basic");
+    expect(calls[0]!.ops).toEqual([
+      { op: "set", path: ["summarizationProvider"], value: "as-one" },
+      { op: "set", path: ["summarizationModel"], value: "free" },
+    ]);
+  });
+
+  it("空值：unset 两个字段（回落 DSH 会话当前模型），as-one setting 落空串", async () => {
+    const setting = makeRepo({ "route.compact": "free" });
+    const calls: MutateCall[] = [];
+    const dom = domWith(setting, bridgeOf(calls));
+    const res = await dom.methods.saveSettings({ "route.compact": "" });
+    expect(res.ok).toBe(true);
+    expect(setting.rows.get("route.compact")).toBe("");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.ns).toBe("compaction-basic");
+    expect(calls[0]!.ops).toEqual([
+      { op: "unset", path: ["summarizationProvider"] },
+      { op: "unset", path: ["summarizationModel"] },
+    ]);
+  });
+
+  it("只写别的键时不碰 DSH compaction-basic（route.vision 仍是网关重路由、不写 DSH）", async () => {
+    const calls: MutateCall[] = [];
+    const dom = domWith(makeRepo(), bridgeOf(calls));
+    const res = await dom.methods.saveSettings({ "gateway.port": "4100", "route.vision": "vis" });
+    expect(res.ok).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("mutate 失败：ok:false 且说明 as-one 设置已保存、DSH 侧未改；setting 表仍落库", async () => {
+    const setting = makeRepo();
+    const calls: MutateCall[] = [];
+    const dom = domWith(setting, bridgeOf(calls, new Error("revision mismatch")));
+    const res = await dom.methods.saveSettings({ "route.compact": "free" });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("as-one 设置已保存");
+    expect(res.message).toContain("写入 DSH compaction-basic 配置失败");
+    expect(res.message).toContain("revision mismatch");
+    expect(setting.rows.get("route.compact")).toBe("free");
+    expect(res.changed).toEqual(["route.compact"]);
+  });
+
+  it("没有 DSH settings 桥（Electron 面板 / 单测）时跳过，不报错", async () => {
+    const setting = makeRepo();
+    const dom = domWith(setting);
+    const res = await dom.methods.saveSettings({ "route.compact": "free" });
+    expect(res.ok).toBe(true);
+    expect(setting.rows.get("route.compact")).toBe("free");
+  });
+
+  it("mutate 返回 Promise：保存会等它落定（不 fire-and-forget）", async () => {
+    const setting = makeRepo();
+    let settled = false;
+    const bridge: NonNullable<PanelContext["dshSettings"]> = {
+      mutate: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        settled = true;
+      },
+    };
+    const dom = domWith(setting, bridge);
+    const res = await dom.methods.saveSettings({ "route.compact": "free" });
+    expect(res.ok).toBe(true);
+    expect(settled).toBe(true);
+  });
+});

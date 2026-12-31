@@ -18,7 +18,7 @@
  * 默认端口仍取 4000,不跨行读取端口配置,避免破坏行隔离。
  */
 
-import type { PanelContext } from "@as-one/panel/src/context.js";
+import type { DshSettingsBridge, PanelContext } from "@as-one/panel/src/context.js";
 import { createPanel, dispatchPanel } from "@as-one/panel/src/panel.js";
 import type { Panel, PanelBundle } from "@as-one/panel/src/panel.js";
 import { invalidateQuotaCacheOf } from "@as-one/panel/src/channels.js";
@@ -79,6 +79,13 @@ export interface PanelHostOptions {
    * 未注入时返回空列表 —— 绝不用磁盘扫描冒充工作区（用户 m03784 定案）。
    */
   listWorkspaces?: () => BotWorkspaceEntry[];
+  /**
+   * DSH settings 服务（2026-12-31 用户定案）：`route.compact` 保存时经
+   * `mutate("compaction-basic", ops)` 写宿主 `compaction-basic` 行的
+   * summarizationProvider / summarizationModel，不再做网关重路由。
+   * 未注入（Electron 面板 / 单测 / 老宿主）时面板只写 as-one setting 表、不报错。
+   */
+  dshSettings?: DshSettingsBridge;
 }
 
 export interface PanelHost {
@@ -444,6 +451,9 @@ export function createPanelHost(rt: AsOneRuntime, options: PanelHostOptions = {}
     // 模型勾选写库后通知 DSH 客户端重拉模型选择器缓存（用户 m08547 / issue #3 原因 C）。
     // 核心行把宿主 ctx.emit 挂在 runtime 上，这里窄转发；旧宿主/测试没注入时静默跳过。
     notifyModelsUpdated: rt.notifyModelsUpdated,
+    // DSH settings 服务（2026-12-31）：只在装配层注入了才带字段 —— 未注入时
+    // 面板保存 `route.compact` 跳过写 compaction-basic，不报错。
+    ...(options.dshSettings ? { dshSettings: options.dshSettings } : {}),
     botBindings,
     // 插件登录能力（2026-12-13，magpie auth.methods）：setupAsOne 造好 login host
     // 后挂到 runtime.pluginAuth；未挂载（老装配点 / 纯面板测试）时不加字段 →

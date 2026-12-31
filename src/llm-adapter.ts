@@ -1545,16 +1545,14 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
  *    时的降级。归并输出预算按摘要总预算现算,避免小区域写出超长摘要;
    * 4. **单块失败不拖垮整次**:重试一次(限流退避),仍失败就跳过 —— 只要还有
    *    一块成功,就还能交出一份能用的检查点;
-   * 5. **会话模型兜底**(`fallbackModel`,2026-11-14 用户定案):压缩车道重试
-   *    无门时,块最后落到会话正在用的模型上再试一次 —— 换档前后的真实模型
-   *    都在会话聚合模型的池子里,回落聚合模型即全覆盖;窗口由会话模型自己的
-   *    真实成员把关(块体量照传 `minInputTokens`,装不下的成员路由不选)。
+   * 5. (2026-12-31 用户定案:压缩摘要不再走网关重路由,`route.compact` 改为
+   *    写 DSH compaction-basic 配置 —— 原先「重路由车道 → 会话模型兜底」一支
+   *    随之移除;块失败只走放宽约束重试 / 减半 / 放弃。)
    */
   private async *compactStream(
     upstream: Upstream,
     request: UpstreamRequest,
     model: string,
-    fallbackModel?: string,
   ): AsyncGenerator<DshStreamChunk> {
     const started = Date.now();
     const windows = await this.windowsOf(model);
@@ -1572,8 +1570,6 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
 
     const digests: string[] = new Array<string>(plan.chunks.length).fill("");
     let failed = 0;
-    /** 走了会话模型兜底才救回来的块数(日志口径,也是兜底机制是否生效的证据)。 */
-    let fallbackUses = 0;
     /** 每块一个唯一后缀:并发的两条请求不能共用同一条亲和键。 */
     let slotSeq = 0;
 
@@ -1588,8 +1584,6 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
       slotSeq += 1;
       const promptChars = COMPACT_CHUNK_PROMPT.length + lines.join("\n").length;
       let constrainThis = constrain;
-      /** 兜底每块只试一次:会话模型也救不回来就该走减半,不能无限叠车道。 */
-      let fallbackTried = false;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         const body: UpstreamRequest = {
           ...request,
@@ -1626,25 +1620,10 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
             constrainThis = false;
             continue;
           }
-          // 还是失败 → 先试**会话模型兜底**(2026-11-14 用户定案),再按错误性质分流:
-          // · 兜底:压缩车道(如 `free` 池)全忙/全冷却/限流时,会话正在用的模型
-          //   有**独立配额**,块的体量照传 `minInputTokens`,由会话模型的池子按
-          //   真实成员窗口把关 —— 换档前后的成员都在池子里,不需要单独记历史;
+          // 还是失败 → 按错误性质分流:
           // · 报文被拒(400/422):多半就是「这一块太长」,减半再试,内容一点不丢;
           // · 限流(429,已退避两次)与其它 5xx/连接/鉴权:切小只会把同一个错误
           //   复制两份,如实放弃这一块并记日志。
-          if (!fallbackTried) {
-            fallbackTried = true;
-            const rescued = await this.completeOnFallback(
-              fallbackModel,
-              body,
-              Math.max(1024, Math.ceil(promptChars / 3)),
-            );
-            if (rescued !== undefined) {
-              fallbackUses += 1;
-              return rescued;
-            }
-          }
           const worthSplitting = kind === "bad_request";
           if (!worthSplitting || depth >= 2) {
             failed += 1;
@@ -1745,7 +1724,7 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
 
     console.info(
       `[as-one] compact model=${model} 窗口=${windows.min ?? "?"}/${windows.max ?? "?"}` +
-        ` 预算=${budget} 块=${plan.chunks.length}(并发 ${concurrency},失败 ${failed},兜底 ${fallbackUses})` +
+        ` 预算=${budget} 块=${plan.chunks.length}(并发 ${concurrency},失败 ${failed})` +
         ` 区域≈${plan.regionTokens}tok 截断=${plan.trimmedChars}字符 去重=${removedChars}字符` +
         ` 归并=${merged ? "是" : mergeNeeded ? "失败降级" : "否"} 耗时=${Date.now() - started}ms`,
     );
@@ -1754,50 +1733,6 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
     yield { type: "text-delta", index: 0, text: summary };
     yield { type: "block-end", index: 0, block: { type: "text", text: summary } as DshContentBlock };
     yield { type: "finish", reason: { kind: "stop" } };
-  }
-
-  /**
-   * 会话模型兜底:压缩车道救不回来的块,拿到会话正在用的模型上试最后一次。
-   *
-   * 「按真实模型分配窗口」在这里落地 —— 兜底不是无脑转发:
-   * - 会话模型装不下这块(估算体量超过池子里**最大**成员的窗口)→ 直接不试,
-   *   省一次注定 400 的往返,交给减半重试;
-   * - 装得下 → `minInputTokens` 照传,池子里装不下的真实成员路由不会选,
-   *   选中的那台就是「窗口装得下这块的真实模型」。
-   *
-   * 失败一律返回 `undefined`(调用方继续走减半/放弃),兜底绝不放大故障。
-   */
-  private async completeOnFallback(
-    model: string | undefined,
-    body: UpstreamRequest,
-    minInputTokens: number,
-  ): Promise<string | undefined> {
-    if (model === undefined) return undefined;
-    const windows = await this.windowsOf(model);
-    if (windows.max !== undefined && minInputTokens > windows.max) return undefined;
-    // 与 stream() 同口径：兜底选路同样是 resolveUpstream（内部 chain()），
-    // 也要在到期排序前先更新额度。门幂等，已预热时零开销。
-    await this.awaitWarmup();
-    const resolved = this.rt.resolveUpstream(model);
-    if (!resolved) {
-      console.warn(`[as-one] compact 会话模型兜底不可用(库里没有 ${model})`);
-      return undefined;
-    }
-    const fbUpstream = wrapRedactedUpstream(resolved, (key) => this.rt.getSetting?.(key) ?? null, {
-      logger: console,
-    });
-    try {
-      const result = await fbUpstream.complete({ ...body, model, minInputTokens });
-      const text = result.choices?.[0]?.message?.content;
-      return typeof text === "string" && text.trim() !== "" ? text : undefined;
-    } catch (err) {
-      console.warn(
-        `[as-one] compact 会话模型兜底失败(${model}):${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-      return undefined;
-    }
   }
 
   /**
@@ -1916,7 +1851,7 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
     // 🔐 API key 占位替换（用户 2026-12-17 定案「主要识别替换 apikey」）：
     // DSH 会话的请求不走 HTTP 路由，必须在适配器这一层包一次 —— 否则
     // `llm-adapter` 这条入口会把用户贴的 key 明文发给上游。
-    // 包在 Upstream 层：压缩分块 / 会话模型兜底同样经过它。
+    // 包在 Upstream 层：压缩分块同样经过它。
     upstream = wrapRedactedUpstream(upstream, (key) => this.rt.getSetting?.(key) ?? null, {
       logger: console,
     });
@@ -1958,25 +1893,17 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
     // ⚠️ 不要把 purpose 写进 `extra`:`extra` 除 session_id 外会整体透传进上游
     // 报文体,多一个未知字段就可能被上游 400(见 types.ts 的 extra 说明)。
     if (options.purpose === "compaction") {
-      if (rerouted) {
-        // 会话模型兜底(2026-11-14 用户定案):route.compact 车道的块失败时,
-        // 最后落到**会话正在用的模型**上再试一次。换档(网关内部换真实端点)
-        // 前后的模型同属会话聚合模型的池子,回落聚合模型 = 两台都能接 ——
-        // 不需要单独记「切换前用的是哪台」。没重路由时会话模型就是主车道,
-        // 没有第二个车道可兜,不传。
-        yield* this.compactStream(
-          upstream,
-          request,
-          model,
-          options.model === model ? undefined : options.model,
-        );
-        return;
-      }
-      // 🧯 安全网:没配 `route.compact` 时,宿主的原生摘要请求是**整段历史一条
-      //    报文**;装得下就原样放行(它的 prompt 比我们的分块更强),装不下才接管。
+      // 🧯 安全网:宿主的原生摘要请求是**整段历史一条报文**;装得下就原样放行
+      //    (它的 prompt 比我们的分块更强),装不下才接管。
       //    实测失败长这样:7,390 条消息 / 12.0M 字符 → 3,429,735 token → 400
       //    `context_length_exceeded`,用户看到「Compaction could not produce a
       //    useful summary」。窗口未知时不接管(判不了就别动)。
+      //
+      // ⚠️ 2026-12-31 用户定案:压缩摘要不再走网关重路由 —— `route.compact`
+      //    改为写 DSH `compaction-basic` 的 summarizationProvider/summarizationModel,
+      //    宿主摘要请求直接带着所选模型进来(这里的 `model` 就是它);as-one
+      //    压缩增强(quilt)仍读 `route.compact` 并自己拦截 `purpose:"compaction"`。
+      //    因此这里不再有「重路由车道 → 会话模型兜底」那一支。
       const window = (await this.windowsOf(model)).min;
       if (window !== undefined && estimateMessagesTokens(request.messages) > window - 1024) {
         console.warn(

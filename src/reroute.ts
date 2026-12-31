@@ -16,17 +16,22 @@
  *   as-one 这条车道重复且误导(设置页里配的是 as-one 模型,DSH 侧却另有默认)。
  *   旧库值 `route.session_title` **不删、自然失效**(下面「未列出的 purpose
  *   一律不重路由」的语义兜住)。
+ * - **2026-12-31 用户定案:压缩摘要(`purpose:"compaction"`)不再重路由** ——
+ *   压缩由 DSH 的 `compaction-basic` 行控制(辅助模型槽位不含压缩),设置页的
+ *   `route.compact` 改为**保存时写 DSH 配置**(summarizationProvider=as-one +
+ *   summarizationModel=所选聚合模型,见 panel/overview.ts 的 saveSettings),
+ *   宿主摘要请求会直接带着这个模型名进来;as-one 压缩增强(quilt)仍读
+ *   `route.compact` 作它的聚合模型(见 components/compaction/config.ts)。
+ *   旧库值 `route.compact` **不删、自然失效**(重路由这一侧不再读它)。
  *
  * 为什么是设置项而不是常量:这几个车道的成本/能力差异完全取决于用户自己的
  * 模型库(免费额度、视觉能力、窗口大小),写死等于替用户做了一次不可撤销的选择。
  */
 
 /** 宿主 / 网关已经接线的辅助请求用途。 */
-export type ReroutePurpose = "compaction" | "vision";
+export type ReroutePurpose = "vision";
 
 export interface RerouteSettings {
-  /** 压缩摘要(`purpose: "compaction"`):会被分块再摘要,窗口可以小于主模型。 */
-  compact?: string;
   /** 图像桥解析:必须真的能看图,否则解析必然失败。 */
   vision?: string;
 }
@@ -36,7 +41,6 @@ export interface RerouteSettings {
  * 一律不重路由 —— 认不出的用途贸然换模型,风险远大于省下的那点钱。
  */
 const PURPOSE_TO_KEY: Record<string, keyof RerouteSettings> = {
-  compaction: "compact",
   vision: "vision",
 };
 
@@ -45,9 +49,11 @@ const PURPOSE_TO_KEY: Record<string, keyof RerouteSettings> = {
  *
  * 命名是 `域.项`、全小写 snake —— 面板按首个点分组,所以设置页会自动出现
  * 「route」一段,不需要为它写任何前端代码。
+ *
+ * ⚠️ `route.compact` 不在表里(2026-12-31):它仍是一个设置项(压缩增强的聚合
+ * 模型 + 写 DSH compaction-basic 的来源),但**不再是重路由车道**。
  */
 export const REROUTE_SETTING_KEYS: Record<keyof RerouteSettings, string> = {
-  compact: "route.compact",
   vision: "route.vision",
 };
 
@@ -73,7 +79,6 @@ export function rerouteSettingsFrom(getSetting: SettingReader | undefined): Rero
 
 /** 配置里接受的键名别名(容忍 kebab / snake / 旧名)。 */
 const KEY_ALIASES: Record<keyof RerouteSettings, string[]> = {
-  compact: ["compact", "compaction"],
   vision: ["vision", "imageParse", "image-parse", "image_parse"],
 };
 

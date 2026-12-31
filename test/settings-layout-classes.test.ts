@@ -1153,8 +1153,12 @@ describe("设置页长标签卡片布局类", () => {
     expect(css).toContain(".kv-grid .v:has(> .field-help)");
     expect(css).toContain("flex-basis: 100%");
     // C:小字说明 —— 卡片导语 + 四个设置项 help(语义不可丢)。
-    expect(panelTs).toContain("这里的重路由只作用于进入 as-one 网关的请求");
-    expect(constantsTs).toContain("只重路由进入网关的压缩摘要请求");
+    // 2026-12-31 定案:压缩摘要改为写 DSH compaction-basic,不再走网关重路由。
+    expect(panelTs).toContain("「图片解析」只作用于进入 as-one 网关的请求；「压缩摘要」保存时写入 DSH 的 compaction-basic 配置（不再走网关重路由）。");
+    expect(panelTs).toContain('spec.key === "route.compact" ? "跟随会话当前模型" : "不重路由"');
+    expect(constantsTs).toContain("保存时写入 DSH compaction-basic 行的 summarizationProvider=as-one + summarizationModel=所选聚合模型");
+    expect(constantsTs).toContain("不再做网关重路由");
+    expect(constantsTs).not.toContain("只重路由进入网关的压缩摘要请求");
     expect(constantsTs).toContain("仅用于网关中不支持原生视觉的模型");
     expect(constantsTs).toContain("只影响 as-one 压缩增强的分块方式");
     expect(constantsTs).toContain("同一会话在该时长内优先复用同一账号/通道");
@@ -1184,6 +1188,8 @@ describe("设置页长标签卡片布局类", () => {
     expect(constantsTs).toContain('key: "browser.decision.preset"');
     expect(constantsTs).toContain('key: "browser.decision.endpoint"');
     expect(constantsTs).toContain('key: "browser.decision.model"');
+    expect(constantsTs).toContain('key: "browser.decision.logicalModel"');
+    expect(constantsTs).toContain('label: "决策聚合模型"');
     expect(constantsTs).toContain('key: "browser.decision.timeoutMs"');
     expect(constantsTs).toContain('key: "browser.observationMode"');
     const keyRefBlock = constantsTs.slice(

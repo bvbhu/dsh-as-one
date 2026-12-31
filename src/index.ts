@@ -21,6 +21,7 @@
 import { warmupDeepseekTokenizer } from "@as-one/core/src/tokenizer/deepseek.js";
 
 import { buildPanelRoutes } from "./panel-routes.js";
+import { createCompactionSettingsBridge } from "./dsh-compaction-bridge.js";
 import { createBotSessionViaHost, listWorkspaceEntries, workspaceMainDirectoryOf } from "./bot-session-host.js";
 import { seedBundledPersonas } from "./bot-assets.js";
 import { asOneHome } from "./bot-bindings.js";
@@ -158,6 +159,14 @@ export function apply(ctx: Context): void {
             );
         }
       });
+      // DSH `compaction-basic` 写入桥（2026-12-31 用户定案）：`route.compact`
+      // 保存时写宿主 compaction-basic 行的 summarizationProvider/summarizationModel
+      // （不再做网关重路由）。宿主 settings 服务只接受 volatile 字段，而
+      // compaction-basic 的 Config 没有 volatile 字段 → 桥内部优先 settings.mutate
+      // （未来若变 volatile），当前走 DSH configEditor.edit 持久化并 reconcile。
+      // 两个服务都取不到（Electron 面板 / 老宿主）→ undefined，面板保存只写
+      // as-one setting 表、不报错。详见 src/dsh-compaction-bridge.ts。
+      const dshSettings = createCompactionSettingsBridge(ctx);
       // 面板要先建出来 —— 预热门要借它的 `syncAllQuota(true)` 打真实探针。
       const panelRoutes = buildPanelRoutes(runtime, {
         // 面板建会话不走预设（用户手动选位置），agentPreset 只由 QQ 侧显式传。
@@ -167,6 +176,7 @@ export function apply(ctx: Context): void {
             hostDeps,
           ),
         listWorkspaces: () => hostDeps.listWorkspaces?.() ?? [],
+        ...(dshSettings ? { dshSettings } : {}),
       });
 
       ctx.inject(["llm"], (child) => {

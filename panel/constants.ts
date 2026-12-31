@@ -540,17 +540,20 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "显示侧栏面板",
   },
-  // ── 重路由车道(辅助请求换模型) ────────────────────────────────────────
+  // ── 辅助请求路由(辅助请求换模型) ──────────────────────────────────────
   // 键名与 `src/reroute.ts` 的 REROUTE_SETTING_KEYS 逐字对应;**默认空 = 不重路由**。
   // 值填 as-one 里的抽象模型名(聚合模型名),例如 free。
+  // ⚠️ 2026-12-31 起 `route.compact` 不再是重路由车道:保存时写 DSH
+  // `compaction-basic` 配置(summarizationProvider/summarizationModel),仍供
+  // as-one 压缩增强(quilt)用;重路由只剩 `route.vision`。
   {
     key: "route.compact",
     def: "",
     kind: "str",
-    label: "压缩摘要",
-    // 2026-12-29 EditHere:小字说明 —— 只重路由进入网关的压缩摘要请求;
-    // DSH 自己的默认压缩模型在 DSH 设置里改,不在这里。
-    help: "只重路由进入网关的压缩摘要请求；如需调整 DSH 配置的默认压缩模型，请在 DSH 设置里改。",
+    label: "压缩摘要（写入 DSH compaction-basic）",
+    // 2026-12-31 用户定案:压缩摘要改为写 DSH 配置,不再做网关重路由;
+    // as-one 压缩增强(quilt)仍用这个模型作聚合模型。
+    help: "保存时写入 DSH compaction-basic 行的 summarizationProvider=as-one + summarizationModel=所选聚合模型（清空则移除这两个字段，回落会话当前模型）；不再做网关重路由。as-one 压缩增强仍用该模型。",
   },
   {
     key: "route.vision",
@@ -656,6 +659,16 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "str",
     label: "浏览器任务 · 决策模型名",
     section: "browser.decision",
+  },
+  {
+    // 2026-12-31 用户定案:决策模型支持聚合 —— 填 as-one 逻辑模型名时按成员
+    // 顺序/冷却选 System One 决策模型;为空回落到上面的单 provider。
+    key: "browser.decision.logicalModel",
+    def: "",
+    kind: "str",
+    label: "决策聚合模型",
+    section: "browser.decision",
+    help: "填 as-one 逻辑模型名（如 decision）：按成员顺序/冷却选择 System One 决策模型；为空时使用上面的单 provider。保存后即生效。",
   },
   {
     key: "browser.decision.timeoutMs",

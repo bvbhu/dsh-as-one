@@ -1524,14 +1524,16 @@ async function drain(adapter: AsOneLlmAdapter, options: DshGenerateOptions): Pro
 }
 
 describe("compactStream", () => {
+  // 2026-12-31:压缩摘要不再走网关重路由(改为写 DSH compaction-basic),所以这些
+  // 用例统一用「请求装不下模型窗口」触发适配器的安全网分支(装得下则原样放行宿主摘要)。
   it("出块 prompt 也带语言/否定约束要求(出块时丢了,归并再要求也补不回来)", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
-      compactRuntime({ windowTokens: 40_000, calls }),
-      { reroutes: () => ({ compact: "big" }) },
+      compactRuntime({ windowTokens: 1_000, calls }),
     );
     await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(3_000)],
@@ -1546,14 +1548,14 @@ describe("compactStream", () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
       compactRuntime({ windowTokens: 40_000, calls }),
-      { reroutes: () => ({ compact: "big" }) },
     );
-    // 约 35k token 的区域 → 16k/块的硬预算下必须切成多块
+    // 约 47k token 的区域(装不下 40k 窗口 → 安全网接管)→ 20k/块预算下必须切成多块
     await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
-      messages: [bigMessage(120_000)],
+      messages: [bigMessage(160_000)],
     } as DshGenerateOptions);
     expect(calls.length).toBeGreaterThanOrEqual(3);
   });
@@ -1561,35 +1563,35 @@ describe("compactStream", () => {
   it("每块一条独立亲和键(同一条键会把并发排队挤成串行)", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
-      compactRuntime({ windowTokens: 40_000, calls }),
-      { reroutes: () => ({ compact: "big" }) },
+      compactRuntime({ windowTokens: 1_000, calls }),
     );
     await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(120_000)],
     } as DshGenerateOptions);
     const sessions = calls.map((c) => String(c.session));
     expect(new Set(sessions).size).toBe(sessions.length);
-    expect(sessions.every((s) => s.startsWith("s-1:compaction#"))).toBe(true);
+    expect(sessions.every((s) => s.startsWith("s-1#"))).toBe(true);
   });
 
   it("压出多个片段必由模型整理归并一次,不再原样拼接(2026-11-15 定案)", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
-      compactRuntime({ windowTokens: 40_000, calls }),
-      { reroutes: () => ({ compact: "big" }) },
+      compactRuntime({ windowTokens: 1_000, calls }),
     );
     const chunks = await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(120_000)],
     } as DshGenerateOptions);
     const merge = calls.filter((c) => c.prompt.includes("整理归并成一份"));
     expect(merge).toHaveLength(1);
-    expect(String(merge[0]!.session)).toBe("s-1:compaction#merge");
+    expect(String(merge[0]!.session)).toBe("s-1#merge");
     expect(merge[0]!.prompt).toContain("分块 1/");
     // 归并成功 → 交出去的是一份整理后的摘要,不再是「## 片段 1/N」拼接
     const text = String((chunks.find((c) => c.type === "text-delta") as { text?: string }).text);
@@ -1600,11 +1602,11 @@ describe("compactStream", () => {
   it("单块区域:一次调用就够,不归并", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
-      compactRuntime({ windowTokens: 40_000, calls }),
-      { reroutes: () => ({ compact: "big" }) },
+      compactRuntime({ windowTokens: 1_000, calls }),
     );
     await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(3_000)],
@@ -1615,18 +1617,18 @@ describe("compactStream", () => {
   it("大区域归并仍只做一次,输出预算按摘要总预算现算", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
-      compactRuntime({ windowTokens: 40_000, calls }),
-      { reroutes: () => ({ compact: "big" }) },
+      compactRuntime({ windowTokens: 1_000, calls }),
     );
     await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(400_000)],
     } as DshGenerateOptions);
     const merge = calls.filter((c) => c.prompt.includes("整理归并成一份"));
     expect(merge).toHaveLength(1);
-    expect(String(merge[0]!.session)).toBe("s-1:compaction#merge");
+    expect(String(merge[0]!.session)).toBe("s-1#merge");
     expect(merge[0]!.maxTokens).toBeGreaterThan(0);
     expect(merge[0]!.maxTokens).toBeLessThanOrEqual(4_096);
   });
@@ -1637,14 +1639,14 @@ describe("compactStream", () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
       compactRuntime({
-        windowTokens: 40_000,
+        windowTokens: 1_000,
         calls,
         digest: () => Array(60).fill(line).join("\n"),
       }),
-      { reroutes: () => ({ compact: "big" }) },
     );
     await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(3_000)],
@@ -1656,15 +1658,15 @@ describe("compactStream", () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
       compactRuntime({
-        windowTokens: 40_000,
+        windowTokens: 1_000,
         calls,
         digest: (index, prompt) =>
           prompt.includes("整理归并成一份") ? "X".repeat(5_000) : `摘要${index}`,
       }),
-      { reroutes: () => ({ compact: "big" }) },
     );
     const chunks = await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(120_000)],
@@ -1678,14 +1680,14 @@ describe("compactStream", () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
       compactRuntime({
-        windowTokens: 40_000,
+        windowTokens: 1_000,
         calls,
         fail: (index, attempt) => index === 0 && attempt === 1,
       }),
-      { reroutes: () => ({ compact: "big" }) },
     );
     const chunks = await drain(adapter, {
       ...emptyOptions,
+      model: "big",
       purpose: "compaction",
       sessionId: "s-1",
       messages: [bigMessage(120_000)],
@@ -1697,12 +1699,12 @@ describe("compactStream", () => {
   it("没有块成功才报错(否则交出一份能用的摘要)", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(
-      compactRuntime({ windowTokens: 40_000, calls, fail: () => true }),
-      { reroutes: () => ({ compact: "big" }) },
+      compactRuntime({ windowTokens: 1_000, calls, fail: () => true }),
     );
     await expect(
       drain(adapter, {
         ...emptyOptions,
+        model: "big",
         purpose: "compaction",
         sessionId: "s-1",
         messages: [bigMessage(3_000)],
@@ -1710,7 +1712,7 @@ describe("compactStream", () => {
     ).rejects.toThrow(/摘要为空/);
   });
 
-  it("安全网:没配 route.compact 但请求装不下窗口时也走分块(不再直发 3.4M token)", async () => {
+  it("安全网:请求装不下窗口时走分块(不再直发 3.4M token;压缩摘要已不重路由)", async () => {
     const calls: CompactCall[] = [];
     const adapter = new AsOneLlmAdapter(compactRuntime({ windowTokens: 40_000, calls }));
     await drain(adapter, {
