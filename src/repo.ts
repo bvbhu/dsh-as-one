@@ -22,6 +22,7 @@ import { defaultConcurrencyOf } from "@as-one/core/src/config/concurrency-defaul
 // 死号判据（task-9）：与面板额度探测共用 core 的**单一真源**（两处各写一份
 // 解析必然漂移）。
 import { isExpiredCredentialRaw } from "@as-one/core/src/config/credentials.js";
+import { isNonChatProtocol } from "@as-one/core/src/config/types.js";
 
 /** 装配层注入的环境函数(repo 不直接依赖 vault/overlay 实现)。 */
 export interface RepoEnv {
@@ -191,7 +192,9 @@ export class AppSchedulerRepo implements SchedulerRepo {
   ): RawEndpointRow[] {
     const pdef = this.registry.getProvider(provider);
     const rdef = this.registry.getRealModel(provider, model);
-    if (!pdef || !rdef) return [];
+    // 2026-12-31 定案：System One 是决策模型专用协议，绝不产生聊天 endpoint
+    // （即使库里有人误登记了 real_model/凭据）。
+    if (!pdef || !rdef || isNonChatProtocol(pdef.protocol)) return [];
 
     // 能力/并发上限以 **db.real_model 为准**(面板写库,即时生效);db 没这行
     // 或行值 ≤0 时回落配置文件 —— 与 electron `core-repo.ts` 同口径。

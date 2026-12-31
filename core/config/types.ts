@@ -63,7 +63,22 @@ export const PROVIDER_PROTOCOLS = [
   "astudio",
   "responses",
   "plugin",
+  // 2026-12-31 用户定案：System One（TypeSafe System One / SenseNova Decision 的
+  // 决策模型协议，接口路径 /v1/systemone）。它只供 browser_task 的决策模型使用，
+  // **绝不进入聊天选路**（见 isNonChatProtocol）。
+  "systemone",
 ] as const;
+
+/**
+ * 非聊天协议白名单（2026-12-31）：这些 provider 只承载其它能力（如 System One
+ * 决策模型），网关/调度/模型选择器必须忽略，即使库里有人误登记 real_model。
+ */
+export const NON_CHAT_PROTOCOLS: ReadonlySet<string> = new Set(["systemone"]);
+
+/** 是否是非聊天协议（不可进聊天选路 / 模型选择器 / 目录探测）。 */
+export function isNonChatProtocol(protocol: string | null | undefined): boolean {
+  return typeof protocol === "string" && NON_CHAT_PROTOCOLS.has(protocol.toLowerCase());
+}
 
 export type ProviderProtocol = (typeof PROVIDER_PROTOCOLS)[number];
 

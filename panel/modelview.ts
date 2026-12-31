@@ -10,6 +10,7 @@
  * 只放纯映射:注册表/db 行 → 内存视图。不摸网络、不摸面板状态。
  */
 
+import { isNonChatProtocol } from "@as-one/core/src/config/types.js";
 import { orderRawLevels } from "@as-one/core/src/gateway/reasoning-effort.js";
 import type { AsOneDatabase } from "@as-one/core/src/db/database.js";
 import type { ProviderRegistry } from "@as-one/core/src/config/providers.js";
@@ -124,8 +125,12 @@ export function realModelMapOf(
   // 虽然**通常**已被 maskedSnapshot 摘过，但那是装配层的行为，面板不该依赖它：
   // 一旦 maskedSnapshot 的判据漂了（或测试/旧宿主根本没做屏蔽），关闭渠道的
   // 模型就会从这里漏出来。判据下沉到本函数，两路同源才可验证。
-  const allow = (provider: string): boolean =>
-    channelEnabled === undefined || channelEnabled(provider);
+  const allow = (provider: string): boolean => {
+    if (channelEnabled !== undefined && !channelEnabled(provider)) return false;
+    // 2026-12-31 定案：systemone 决策模型协议绝不出现在聊天模型视图/选择器里。
+    const proto = registry.getProvider(provider)?.protocol ?? db.provider.get(provider)?.protocol;
+    return !isNonChatProtocol(proto);
+  };
   for (const def of registry.listRealModels(pid)) {
     if (!allow(def.provider)) continue;
     out.set(`${def.provider}/${def.model}`, {

@@ -59,6 +59,8 @@ const entries = [
   { entry: "src/external-usage-row.ts", out: "external-usage.js" },
   { entry: "src/bot-dsh-row.ts", out: "bot-dsh.js" },
   { entry: "src/bot-mhy-row.ts", out: "bot-mhy.js" },
+  // 2026-12-31 用户定案：browser_task 原生 TS 子组件行（System One 决策模型 + bsk）。
+  { entry: "src/browser-task-row.ts", out: "browser.js" },
 ];
 
 const r = await build({

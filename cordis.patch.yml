@@ -14,6 +14,10 @@
       name: '@bvbhu/as-one/bot-dsh'
     - id: as-one-bot-mhy
       name: '@bvbhu/as-one/bot-mhy'
+    # 2026-12-31 用户定案：browser_task 原生 TS 子组件行（决策模型 = System One
+    # 兼容供应商 provider，Key 走 as-one credential 表，不进聊天选路）。
+    - id: as-one-browser
+      name: '@bvbhu/as-one/browser'
     # 2026-12-17 用户定案「把 port 子组件合并进网关」「channel 系列转成 magpie
     # 插件后清理遗留 channel」：原 as-one-external-port 行已并入 as-one-gateway
     # （网关行 apply 时自起 4000 固定端口），原六个 as-one-channel-* 行已删除

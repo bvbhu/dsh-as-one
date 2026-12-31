@@ -35,6 +35,7 @@ import {
 } from "@as-one/core/src/connectors/checkin.js";
 import type { ChannelPluginBinding } from "@as-one/core/src/plugin-protocol/channel-binding.js";
 import { invalidateCheckinCache } from "./checkin-cache.js";
+import { isNonChatProtocol } from "@as-one/core/src/config/types.js";
 import { EXPIRY_UNTRUSTED_PROVIDERS } from "./channels-sync.js";
 import { claimTargetsOf, pickRepresentativeAccount } from "./checkin-select.js";
 import { codeartsIdeCheckin } from "@as-one/core/src/connectors/codearts-ide.js";
@@ -1036,6 +1037,11 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
       // 表单里填了就以表单为准(用户可能正在改地址);没填才回落到已保存的值。
       const baseUrl = String(decl?.baseUrl ?? "").trim() || saved?.baseUrl || "";
       const protocol = String(decl?.protocol ?? "").trim() || saved?.protocol || "openai";
+      // 2026-12-31 定案：System One 是决策模型协议，不提供聊天模型目录 ——
+      // 像 anthropic 一样禁用目录拉取（且绝不探测 /models 或写入 real_model）。
+      if (isNonChatProtocol(protocol)) {
+        return { ok: false, message: `${protocol} 是决策模型专用协议，不提供聊天模型目录。` };
+      }
       // ── 渠道分支:有模型目录采集的渠道(CH_CATALOG_PROVIDERS) ──────────────
       // trae = wire(get_detail_param) ∪ remote(/models)、
       // workbuddy = /v3/config(CN 回退 personal/models)、sensenova = token/v1/models。

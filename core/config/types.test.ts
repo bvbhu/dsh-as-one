@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_PIN_TTL_SECONDS,
   DEFAULT_PROVIDER_PROTOCOL,
+  isNonChatProtocol,
   DEFAULT_SCHEDULER_RULES,
   DEFAULT_SCHEDULER_COOLDOWN_OVERRIDES,
   DEFAULT_SCHEDULER_STRATEGY,
@@ -96,6 +97,8 @@ describe("常量导出", () => {
     // 第七个 codearts 是华为云码道(B 族 SDK-HMAC-SHA256 签名网关)。
     // 第八个 plugin 是 magpie / OpenCode 插件桥(用户 m02230 定案「都做」)。
     // 第九个 astudio 是讯飞星辰 AStudio(线族是 responses,不是 chat)。
+    // 第十个 systemone 是 System One 决策模型协议（2026-12-31），只供 browser_task
+    // 使用，绝不进聊天选路 —— 见 isNonChatProtocol。
     // ⚠️ 这份列表是**白名单**:漏了哪个协议,toProtocol() 就会把它静默降级成
     // openai,症状是 fetch 报 `Failed to parse URL from /chat/completions`。
     expect(PROVIDER_PROTOCOLS).toEqual([
@@ -109,8 +112,18 @@ describe("常量导出", () => {
       "astudio",
       "responses",
       "plugin",
+      "systemone",
     ]);
     expect(DEFAULT_PROVIDER_PROTOCOL).toBe("openai");
+  });
+
+  it("systemone 是非聊天协议，绝不进入聊天选路", () => {
+    expect(isNonChatProtocol("systemone")).toBe(true);
+    expect(isNonChatProtocol("SystemOne")).toBe(true);
+    for (const p of ["openai", "anthropic", "responses", "plugin", ""]) {
+      expect(isNonChatProtocol(p)).toBe(false);
+    }
+    expect(isNonChatProtocol(null)).toBe(false);
   });
 
   it("策略集合与缺省", () => {
