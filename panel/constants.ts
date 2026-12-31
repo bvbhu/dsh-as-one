@@ -12,7 +12,8 @@ export const DEFAULT_GATEWAY_PORT = 4000;
 
 // magpie / OpenCode 插件桥也作为 provider 协议登记（用户 m02230 定案「都做」）：
 // 只是多一种请求站口，模型/凭据/调度仍按 endpoint 管理。
-export const KNOWN_PROTOCOLS = ["openai", "anthropic", "workbuddy", "trae", "sensenova", "minimax", "codearts", "astudio", "responses", "plugin"] as const;
+// 2026-12-31：加入 systemone（browser_task 决策模型协议；非聊天协议，不进聊天选路）。
+export const KNOWN_PROTOCOLS = ["openai", "anthropic", "workbuddy", "trae", "sensenova", "minimax", "codearts", "astudio", "responses", "plugin", "systemone"] as const;
 
 /**
  * 请求日志记录档位 —— 顺序即 UI 下拉展示顺序(后端原样回传,不重排)。
@@ -57,6 +58,8 @@ export const KIND_BY_PROTOCOL: Record<string, "channel" | "endpoint"> = {
   // 签到/额度/账号池，归 endpoint。
   responses: "endpoint",
   plugin: "endpoint",
+  // 决策模型（System One/JEV）：base URL + key 的自建端点，不进聊天选路。
+  systemone: "endpoint",
 };
 
 /**

@@ -43,6 +43,7 @@ import { compileMessageRegex } from "@as-one/core/src/scheduler/retry-policy.js"
 // action.cooldown 时间点形态的判定复用引擎(2026-12-15 (A)),与引擎同一口径。
 import { parseCooldownOverride } from "@as-one/core/src/scheduler/cooldown-target.js";
 import { getAllConnectors } from "@as-one/core/src/connectors/index.js";
+import { isNonChatProtocol } from "@as-one/core/src/config/types.js";
 import { CONTENT_MODES, dayKey, parseContentMode, parseMaxTotalMb, parseRetentionDays, pruneRequestLogsNow } from "@as-one/core/src/request-log/index.js";
 import { beijingDayKey } from "@as-one/core/src/scheduler/daily-quota.js";
 import { computeTps } from "@as-one/core/src/request-log/tps.js";
@@ -361,11 +362,12 @@ export function createOverviewDomain(ctx: PanelContext, deps: OverviewDomainDeps
     ctx.db.logicalModel.get(name) !== undefined;
 
   const providers = async (): Promise<ProviderState[]> => {
-    const configured = ctx.registry.listProviders();
+    // 非聊天协议（如 systemone 决策模型）不是聊天供应商，不进总览的 provider 列表。
+    const configured = ctx.registry.listProviders().filter((p) => !isNonChatProtocol(p.protocol));
     const knownIds = Array.from(new Set([
       ...configured.map((p) => p.id),
       ...getAllConnectors().map((c) => c.vendorId),
-      ...KNOWN_PROTOCOLS,
+      ...KNOWN_PROTOCOLS.filter((k) => !isNonChatProtocol(k)),
     ]));
     const out: ProviderState[] = [];
     for (const id of knownIds) {
