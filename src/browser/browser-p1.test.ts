@@ -375,4 +375,88 @@ describe("prompt / screenshots / tool / 行注册", () => {
     expect(tools).toHaveLength(1);
     expect(mutate).not.toHaveBeenCalled();
   });
+
+  /**
+   * 2027-01-02 真实故障回归：DSH 0.4 cordis 的 Context 代理对未声明 inject 的
+   * `attachments` 属性直接抛 `cannot get property "attachments" without inject`。
+   * 旧实现 `host.attachments?.saveImage` 的可选链挡不住 getter 抛错，导致
+   * tools.register 整个被 catch 吞掉，browser_task 从未出现在工具目录。
+   */
+  it("apply：宿主未 inject attachments（代理属性抛错）时仍注册 browser_task", () => {
+    const tools: unknown[] = [];
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const services: Record<string, unknown> = {
+      asOneCore: {
+        runtime: {
+          getSetting: (k: string) => k === BROWSER_SETTING_KEYS.takeoverSearch || k === BROWSER_SETTING_KEYS.takeoverFetch ? "0" : null,
+          dataDir: makeTemp(),
+          registry: { getProvider: () => null },
+          vault: { list: async () => [], secret: async () => null },
+        },
+      },
+      tools: { register: (d: unknown) => { tools.push(d); return () => {}; } },
+      web: {
+        registerSearchProvider: () => () => {},
+        registerFetchProvider: () => () => {},
+      },
+    };
+    const get = vi.fn((n: string) => {
+      if (n === "attachments") throw new Error('cannot get property "attachments" without inject');
+      return services[n];
+    });
+    const ctx = {
+      get,
+      get attachments(): unknown {
+        throw new Error('cannot get property "attachments" without inject');
+      },
+      tools: services.tools,
+      web: services.web,
+      logger,
+      inject(names: string[], cb: (sctx: unknown) => void) { if (names.every((n) => services[n])) cb(ctx); },
+      effect(fn: () => void) { fn(); },
+    } as any;
+
+    apply(ctx);
+    expect(get).toHaveBeenCalledWith("attachments");
+    expect(tools).toHaveLength(1);
+    expect((tools[0] as { name: string }).name).toBe("browser_task");
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it("apply：宿主挂了 attachments 服务时取到 saveImage 并正常注册", () => {
+    const tools: unknown[] = [];
+    const saveImage = vi.fn(async () => ({}));
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const services: Record<string, unknown> = {
+      asOneCore: {
+        runtime: {
+          getSetting: (k: string) => k === BROWSER_SETTING_KEYS.takeoverSearch || k === BROWSER_SETTING_KEYS.takeoverFetch ? "0" : null,
+          dataDir: makeTemp(),
+          registry: { getProvider: () => null },
+          vault: { list: async () => [], secret: async () => null },
+        },
+      },
+      tools: { register: (d: unknown) => { tools.push(d); return () => {}; } },
+      web: {
+        registerSearchProvider: () => () => {},
+        registerFetchProvider: () => () => {},
+      },
+      attachments: { saveImage },
+    };
+    const get = vi.fn((n: string) => services[n]);
+    const ctx = {
+      get,
+      tools: services.tools,
+      web: services.web,
+      logger,
+      inject(names: string[], cb: (sctx: unknown) => void) { if (names.every((n) => services[n])) cb(ctx); },
+      effect(fn: () => void) { fn(); },
+    } as any;
+
+    apply(ctx);
+    expect(get).toHaveBeenCalledWith("attachments");
+    expect(tools).toHaveLength(1);
+    expect((tools[0] as { name: string }).name).toBe("browser_task");
+    expect(logger.error).not.toHaveBeenCalled();
+  });
 });

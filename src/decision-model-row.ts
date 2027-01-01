@@ -68,6 +68,8 @@ interface BrowserHostContext {
   };
 }
 
+type SaveImage = NonNullable<NonNullable<BrowserHostContext["attachments"]>["saveImage"]>;
+
 export function apply(ctx: Context): void {
   const host = ctx as unknown as BrowserHostContext & { get(name: string): unknown };
   const core = host.get("asOneCore") as AsOneCoreService | undefined;
@@ -77,6 +79,23 @@ export function apply(ctx: Context): void {
   }
   const runtime = core.runtime;
   const logger = host.logger;
+  /**
+   * 惰性取宿主可选的 attachments 服务（2027-01-02 修复 browser_task 不加载）。
+   * DSH 0.4 cordis 的 Context 代理对未 inject 的服务属性会直接抛
+   * `cannot get property "attachments" without inject`，可选链 `host.attachments?.saveImage`
+   * 挡不住 getter 抛错，会把整个 `tools.register` 拦下；与 src/index.ts 的
+   * resolveAttachments 同口径走 `get + try/catch`，服务缺失时降级为无截图保存。
+   */
+  const readSaveImage = (): SaveImage | undefined => {
+    try {
+      const attachments = (host as unknown as { get(name: string): unknown }).get("attachments") as
+        | BrowserHostContext["attachments"]
+        | undefined;
+      return attachments?.saveImage;
+    } catch {
+      return undefined;
+    }
+  };
   // 每次调用现读 setting：面板改设置即刻生效，无需重组插件行。
   const getConfig = (): ReturnType<typeof readBrowserConfig> =>
     readBrowserConfig((key) => runtime.getSetting(key));
@@ -156,7 +175,7 @@ export function apply(ctx: Context): void {
           logger,
           ctx: host,
           dataDir: runtime.dataDir,
-          saveImage: host.attachments?.saveImage,
+          saveImage: readSaveImage(),
         }));
       } catch (error) {
         logger?.error?.(`[browser-task] failed to register browser_task: ${error instanceof Error ? error.message : String(error)}`);
