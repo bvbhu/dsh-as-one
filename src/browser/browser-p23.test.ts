@@ -14,13 +14,7 @@ import { parseResults as ddgParse, extractDdgUrl } from "./engines/ddg-lite.js";
 import { parseResults as bingParse } from "./engines/bing.js";
 import { parseResults as searxParse } from "./engines/searxng.js";
 import { parseResults as anyParse } from "./engines/anysearch.js";
-import { parseResults as dsParse } from "./engines/deepseek-search.js";
-import { parseResults as tavilyParse } from "./engines/tavily.js";
-import { parseResults as exaParse } from "./engines/exa.js";
-import { parseResults as serperParse } from "./engines/serper.js";
-import { parseResults as firecrawlParse } from "./engines/firecrawl.js";
-import { parseResults as searchapiParse } from "./engines/searchapi.js";
-import { mergeResults, normalizeUrl, toCoreSources, classifyError, looksRelevant, createSearchPool } from "./search/pool.js";
+import { mergeResults, normalizeUrl, toCoreSources, classifyError, createSearchPool } from "./search/pool.js";
 import { extractPage, textPage, looksLikeWall } from "./fetch/extract.js";
 import { createPageFetcher } from "./fetch/page.js";
 import { createBskCli } from "./fetch/browser.js";
@@ -89,17 +83,13 @@ describe("P2 搜索引擎解析器（按源插件 unit 基准）", () => {
     expect(anyParse({ results: [{ url: "https://c.test" }] }, 1).length).toBe(1);
   });
 
-  it("deepseek / tavily / exa / serper / firecrawl / searchapi 解析", () => {
-    const ds = dsParse({ results: [{ url: "https://a.test", title: "A", snippet: "s", summary: "long", date: "2026-06-01T08:00:00+08:00", rerank_score: 2.4 }] }, 5);
-    expect(ds[0].summary).toBe("long");
-    expect(ds[0].publishedAt).toBe("2026-06-01T08:00:00+08:00");
-    expect(ds[0].score).toBe(2.4);
-    expect(tavilyParse({ results: [{ url: "https://a.test", title: "A", content: "x".repeat(400) }, { url: "" }, { url: "https://b.test", title: "B" }] }, 5)[0].snippet!.length).toBe(300);
-    expect(exaParse({ results: [{ url: "https://a.test", title: "A", highlights: ["h".repeat(400)], publishedDate: "2026-01-01T00:00:00Z" }, { url: "" }] }, 5)[0].snippet!.length).toBe(300);
-    expect(serperParse({ organic: [{ link: "https://a.test", title: "A", snippet: "s", date: "Jan 1, 2026" }, { link: "" }] }, 5)[0].publishedAt).toBe("Jan 1, 2026");
-    expect(firecrawlParse({ data: { web: [{ url: "https://a.test", title: "A", description: "d" }] } }, 5)[0].snippet).toBe("d");
-    expect(firecrawlParse({ data: [{ url: "https://b.test", title: "B" }] }, 5)[0].title).toBe("B");
-    expect(searchapiParse({ organic_results: [{ link: "https://a.test", title: "A", snippet: "s" }, { link: "" }] }, 5).length).toBe(1);
+  it("搜索引擎目录仅保留免费免绑卡引擎，付费/需绑卡引擎已移除", async () => {
+    const { ENGINES, loadEngine } = await import("./engines/registry.js");
+    expect(ENGINES.map((e) => e.id)).toEqual(["ddg-lite", "bing", "searxng", "anysearch"]);
+    expect(ENGINES.every((e) => e.cost === "free")).toBe(true);
+    for (const id of ["deepseek-search", "exa", "tavily", "serper", "firecrawl", "searchapi"]) {
+      expect(await loadEngine(id), `${id} 应已移除`).toBeNull();
+    }
   });
 });
 
@@ -116,28 +106,18 @@ describe("P2 搜索池", () => {
     expect(toCoreSources(merged)[0]).not.toHaveProperty("engines");
   });
 
-  it("classifyError / looksRelevant", () => {
+  it("classifyError", () => {
     expect(classifyError({ status: 401, message: "nope" })).toBe("auth");
     expect(classifyError({ status: 429, message: "rate limit" })).toBe("quota");
     expect(classifyError(new Error("fetch failed"))).toBe("transient");
-    expect(looksRelevant("deepseek 价格", [{ url: "https://x.test", title: "deepseek 定价", snippet: "" }])).toBe(true);
-    expect(looksRelevant("deepseek 价格", [{ url: "https://x.test", title: "unrelated", snippet: "zzz" }])).toBe(false);
   });
 
-  it("pool 用 DSH 凭据中心取 key：无 key 的引擎跳过（不写 as-one vault、不落日志）", async () => {
+  it("已移除的付费引擎即使旧库勾选也不生效（白名单过滤）", () => {
     const config = readBrowserConfig((k) => {
-      if (k === BROWSER_SETTING_KEYS.engines) return '["serper"]';
-      if (k === BROWSER_SETTING_KEYS.cacheEnabled) return "0";
+      if (k === BROWSER_SETTING_KEYS.engines) return '["serper","exa","ddg-lite"]';
       return null;
     });
-    const logs: string[] = [];
-    const ctx = { get: (n: string) => n === "credentials" ? { resolve: async () => ({ value: "" }) } : undefined };
-    const pool = createSearchPool({ getConfig: () => config, ctx, logger: { info: (m) => logs.push(m), warn: (m) => logs.push(m) } });
-    const r = await pool.run({ query: "test", maxResults: 3 });
-    expect(r.sources).toEqual([]);
-    const engines = r.diagnostics.engines as Array<{ id: string; skipped?: string }>;
-    expect(engines[0].id).toBe("serper");
-    expect(engines[0].skipped).toBe("缺少凭据");
+    expect(config.engines).toEqual(["ddg-lite"]);
   });
 
   it("pool 端到端（mock fetch）：ddg-lite 解析出 sources", async () => {
@@ -152,7 +132,7 @@ describe("P2 搜索池", () => {
       if (k === BROWSER_SETTING_KEYS.cacheEnabled) return "0";
       return null;
     });
-    const pool = createSearchPool({ getConfig: () => config, ctx: {}, logger: {} });
+    const pool = createSearchPool({ getConfig: () => config, logger: {} });
     const r = await pool.run({ query: "hello", maxResults: 3 });
     expect(r.sources).toHaveLength(1);
     expect(r.sources[0].url).toBe("https://example.com/a");
@@ -387,8 +367,9 @@ describe("P2/P3 setting 键登记", () => {
     for (const key of Object.values(BROWSER_SETTING_KEYS)) {
       expect(specs.has(key), `missing setting field ${key}`).toBe(true);
     }
-    for (const key of ["browser.engines", "browser.fallbackOrder", "browser.takeoverSearch", "browser.takeoverFetch", "browser.imageEngines", "browser.imageMinConfidence", "browser.deepseek.enabled"]) {
+    for (const key of ["browser.engines", "browser.fallbackOrder", "browser.takeoverSearch", "browser.takeoverFetch", "browser.imageEngines", "browser.imageMinConfidence"]) {
       expect(specs.get(key)?.section).toBe("browser");
     }
+    expect(specs.has("browser.deepseek.enabled")).toBe(false);
   });
 });

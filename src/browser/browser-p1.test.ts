@@ -52,6 +52,7 @@ describe("setting 表读取与归一", () => {
     expect(cfg.decision.model).toBe("sensenova-decision");
     expect(cfg.decision.preset).toBe("sensenova");
     expect(cfg.decision.observationMode).toBe("text");
+    expect(cfg.decision.chain).toEqual([]);
     expect(cfg.maxSteps).toBe(12);
     expect(cfg.screenshots).toBe("final");
     expect(cfg.bsk.path).toBe("bsk");
@@ -63,7 +64,7 @@ describe("setting 表读取与归一", () => {
       [BROWSER_SETTING_KEYS.observationMode]: "text+image",
       [BROWSER_SETTING_KEYS.allowRiskyActions]: "1",
       [BROWSER_SETTING_KEYS.screenshots]: "every",
-      [BROWSER_SETTING_KEYS.decisionTimeoutMs]: "10",
+      [BROWSER_SETTING_KEYS.decisionChain]: JSON.stringify(["sensenova-decision/m1", "sensenova-decision/m2", "sensenova-decision/m1"]),
       [BROWSER_SETTING_KEYS.doneThreshold]: "5",
       [BROWSER_SETTING_KEYS.bskManageDaemon]: "0",
     };
@@ -72,7 +73,9 @@ describe("setting 表读取与归一", () => {
     expect(cfg.decision.observationMode).toBe("text+image");
     expect(cfg.allowRiskyActions).toBe(true);
     expect(cfg.screenshots).toBe("every");
-    expect(cfg.decision.timeoutMs).toBe(1000);
+    // 档链按 JSON 数组解析、去重保序；决策超时已改为跟随请求总超时，不再有独立字段。
+    expect(cfg.decision.chain).toEqual(["sensenova-decision/m1", "sensenova-decision/m2"]);
+    expect("timeoutMs" in cfg.decision).toBe(false);
     expect(cfg.doneThreshold).toBe(1);
     expect(cfg.bsk.manageDaemon).toBe(false);
   });

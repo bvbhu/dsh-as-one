@@ -47,6 +47,7 @@ import { createSearchPool } from "./browser/search/pool.js";
 import { browserTaskTool } from "./browser/tool.js";
 import { applyWebTakeover, createFetchProvider, createSearchProvider } from "./browser/web-providers.js";
 import { createImageSearch } from "./browser/image/web-search.js";
+import { decisionModelKey } from "./browser/credentials.js";
 
 export const name = "@bvbhu/as-one/decision-model";
 export const inject = ["asOneCore", "tools", "web"];
@@ -87,6 +88,11 @@ export function apply(ctx: Context): void {
     // provider 的 real_model 行（库顺序）；端点健康表负责冷却 / 失败记账。
     listModels: (providerId: string) => runtime.db.realModel.listByProvider(providerId).map((row) => row.model),
     health: runtime.health,
+    // 决策档链跨全部 System One provider 列出所有决策模型，不再绑定单一 provider。
+    listSystemOneProviders: () =>
+      runtime.registry.listProviders()
+        .filter((p) => p.protocol === "systemone")
+        .map((p) => ({ id: p.id, protocol: p.protocol, baseUrl: p.baseUrl })),
   };
   /** round-robin 调用策略的轮换计数器（行闭包内共享；每次 ask 轮换一位起始模型）。 */
   const decisionRotation = { counter: 0 };
@@ -101,7 +107,11 @@ export function apply(ctx: Context): void {
       return pdef ? decisionEndpointOf(pdef.baseUrl, "") : cfg.presetEndpoint;
     },
     getModel: () => legacyDecisionModel(getConfig()),
-    getTimeoutMs: () => getConfig().decision.timeoutMs,
+    // 2027-01-01 用户定案：决策超时跟随「请求总超时时间（秒）」，不单独设项。
+    getTimeoutMs: () => {
+      const sec = Number(runtime.getSetting("real.wait_budget_s") ?? 60);
+      return Number.isFinite(sec) && sec > 0 ? Math.min(3600000, Math.max(1000, Math.round(sec * 1000))) : 60000;
+    },
     // 决策模型 Key 只从 as-one provider 凭据/vault 取（绝不记日志）。
     getKeys: async () => (await resolveDecisionSource(getConfig(), providerDeps)).keys,
     // 调用策略（2027-01-01 用户定案）：按 provider 的模型 ID 列表 + browser.decision.strategy
@@ -115,7 +125,7 @@ export function apply(ctx: Context): void {
         logger?.warn?.(`[browser-task] ${warning}`);
       }
       if (plan.sources.length === 0) return [];
-      logger?.debug?.(`[browser-task] decision strategy=${plan.strategy} provider=${plan.providerId}${plan.legacyFallback ? " (legacy model fallback)" : ""} → ${plan.sources.map((s) => s.model).join(" → ")}`);
+      logger?.debug?.(`[browser-task] decision strategy=${plan.strategy} provider=${plan.providerId}${plan.legacyFallback ? " (legacy model fallback)" : ""} → ${plan.sources.map((s) => decisionModelKey(s.providerId, s.model)).join(" → ")}`);
       return plan.sources;
     },
     // 同一模型失败 → 记冷却（下次调用跳过）；全部模型都失败 → 抛错，由上层回落单 provider。
@@ -126,12 +136,10 @@ export function apply(ctx: Context): void {
 
   const daemon = createDaemonManager({ getConfig, logger });
   const bsk = createBskAdapter({ daemon, getConfig });
-  // 搜索池 / 图搜的 API Key 一律从 DSH 凭据中心读（host ctx 传入），不落日志。
+  // 搜索池只用免费免绑卡引擎，不再读凭据；图搜的可选 API Key 从 DSH 凭据中心读（host ctx 传入），不落日志。
   const pool = createSearchPool({
     getConfig,
-    ctx: host,
     logger,
-    getDecision: async () => decision,
   });
   const bskCli = createBskCli({ getConfig, logger });
   const pageFetcher = createPageFetcher({ getConfig, logger, bskCli });

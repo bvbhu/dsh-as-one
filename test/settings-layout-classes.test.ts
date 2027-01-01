@@ -1177,21 +1177,18 @@ describe("设置页长标签卡片布局类", () => {
     // （字段登记了却改不到）。这里直接读 SETTING_FIELDS 真实对象判断。
     const PRIMARY = new Set([
       // 决策模型卡
-      "browser.decision.provider",
       "browser.decision.strategy",
-      "browser.decision.timeoutMs",
-      "browser.observationMode",
       // 运行与安全卡
       "browser.maxSteps",
       "browser.maxDurationMs",
       "browser.allowRiskyActions",
       "browser.maxDecisionCalls",
       "browser.checkTimeoutMs",
+      "browser.observationMode",
       // 搜索与抓取卡
       "browser.takeoverSearch",
       "browser.takeoverFetch",
       "browser.engines",
-      "browser.deepseek.enabled",
       "browser.imageEngines",
     ]);
     const browserFields = SETTING_FIELDS.filter((f) => f.key.startsWith("browser."));
@@ -1211,15 +1208,11 @@ describe("设置页长标签卡片布局类", () => {
       ).toBe(true);
     }
     // 决策段的键只能在 decision 段；其余在 browser 段（否则卡片会空）。
-    // ⚠️ `browser.observationMode` 按前缀是 browser.*，但**段名**是 browser.decision
-    // （它属于决策模型卡，不属于 browser 段）—— 按段名判，不按前缀判。
-    // hidden 的兼容字段（preset / endpoint / model / keyRef）也在 decision 段，
-    // 但页面不显示（hidden），所以不进「主字段」集合。
+    // 2027-01-01 用户定案：观测模式移到浏览器部分（运行与安全卡）。
+    // hidden 的兼容字段（provider / preset / endpoint / model / chain / keyRef）也在
+    // decision 段，但页面不显示（hidden），所以不进「主字段」集合。
     const DECISION_MAIN = new Set([
-      "browser.decision.provider",
       "browser.decision.strategy",
-      "browser.decision.timeoutMs",
-      "browser.observationMode",
     ]);
     for (const f of browserFields) {
       if (f.section === "browser.decision") {
@@ -1234,7 +1227,7 @@ describe("设置页长标签卡片布局类", () => {
     }
   });
 
-  it("浏览器任务面板（2027-01-01 重设计）：System One 模型 ID 在供应商页 + 设置页三卡 + 复选框", () => {
+  it("决策模型面板（2027-01-01 重设计）：两段档链列出所有决策模型 + 免费引擎复选框", () => {
     // ① 兼容供应商页:协议下拉含 System One;非聊天协议改「模型 ID 列表」。
     expect(providersPageTs).toContain('<option value="systemone">System One</option>');
     // 拉取闸门只留 anthropic(systemone 有模型 ID 列表,但不拉目录)。
@@ -1246,8 +1239,9 @@ describe("设置页长标签卡片布局类", () => {
     expect(providersPageTs).toContain("＋ 添加模型 ID");
     expect(providersPageTs).toContain("模型 ID 在本页「模型 ID」区维护");
     expect(providersPageTs).not.toContain("请在「设置 → 浏览器任务 → 决策模型」里填 provider / 模型名");
-    // ② 设置页:三张卡(决策模型 / 运行与安全 / 搜索与抓取)+ 高级折叠。
-    expect(panelTs).toContain('{ key: "browser", label: "浏览器任务" }');
+    // ② 设置页:三张卡(决策模型 / 运行与安全 / 搜索与抓取)+ 高级折叠；tab 改名「决策模型」。
+    expect(panelTs).toContain('{ key: "browser", label: "决策模型" }');
+    expect(panelTs).not.toContain('{ key: "browser", label: "浏览器任务" }');
     expect(panelTs).toContain("function browserDecisionCard()");
     expect(panelTs).toContain("function browserRunCard()");
     expect(panelTs).toContain("function browserSearchCard()");
@@ -1256,12 +1250,18 @@ describe("设置页长标签卡片布局类", () => {
     expect(panelTs).toContain("{browserRunCard()}");
     expect(panelTs).toContain("{browserSearchCard()}");
     expect(panelTs).toContain("{browserAdvancedCard()}");
-    // provider 下拉来自 getModelProviders() 过滤 protocol=systemone(不新增面板方法)。
+    // 决策模型来自 getModelProviders() 过滤 protocol=systemone(不新增面板方法)。
     expect(panelTs).toContain("rendererApi.getModelProviders()");
     expect(panelTs).toContain('p.protocol === "systemone"');
-    // 调用策略下拉 + 模型 ID 只读列表。
+    // 调用策略下拉 + 两段式档链组件（无供应商/模型选择器）。
     expect(panelTs).toContain('specOf("browser.decision.strategy")');
-    expect(panelTs).toContain("selectedSystemOneProvider");
+    expect(panelTs).toContain('specOf("browser.decision.chain")');
+    expect(panelTs).toContain("<DecisionModelChain");
+    expect(panelTs).toContain("onChangeChain=");
+    expect(panelTs).not.toContain("systemOneProviderOptions");
+    expect(panelTs).not.toContain("selectedSystemOneProvider");
+    // 观测模式已移到运行与安全卡（浏览器部分），不在决策卡里。
+    expect(panelTs).toContain('"browser.observationMode",');
     // 复选框组渲染(kind=checks)+ 存储仍是 JSON 数组串。
     expect(panelTs).toContain('kind === "checks"');
     expect(panelTs).toContain("parseChecksValue");
@@ -1269,19 +1269,27 @@ describe("设置页长标签卡片布局类", () => {
     // 导语说清决策模型 Key 归属 as-one provider 凭据池(不读 DSH 凭据中心)。
     expect(panelTs).toContain("Key 填在该");
     expect(panelTs).toContain("归 as-one 凭据池");
-    // ③ 字段:strategy 新增;logicalModel 删除;preset/endpoint/model 改 hidden。
-    expect(constantsTs).toContain('key: "browser.decision.provider"');
+    // ③ 字段:strategy 保留;chain 新增;timeoutMs 与付费 deepseek 兜底移除；
+    // provider/preset/endpoint/model 改 hidden。
     expect(constantsTs).toContain('key: "browser.decision.strategy"');
     expect(constantsTs).toContain('label: "调用策略"');
+    expect(constantsTs).toContain('key: "browser.decision.chain"');
     expect(constantsTs).not.toContain('key: "browser.decision.logicalModel"');
     expect(constantsTs).not.toContain('label: "决策聚合模型"');
-    for (const hiddenKey of ["browser.decision.preset", "browser.decision.endpoint", "browser.decision.model"]) {
+    expect(constantsTs).not.toContain('key: "browser.decision.timeoutMs"');
+    expect(constantsTs).not.toContain('key: "browser.deepseek.enabled"');
+    for (const hiddenKey of ["browser.decision.provider", "browser.decision.preset", "browser.decision.endpoint", "browser.decision.model", "browser.decision.chain"]) {
       const at = constantsTs.indexOf(`key: "${hiddenKey}"`);
       expect(at, `missing ${hiddenKey}`).toBeGreaterThan(-1);
       expect(constantsTs.slice(at, at + 400)).toContain("hidden: true");
     }
-    expect(constantsTs).toContain('key: "browser.decision.timeoutMs"');
     expect(constantsTs).toContain('key: "browser.observationMode"');
+    // 观测模式段名改为 browser（浏览器部分），不再在 browser.decision 段。
+    const obsBlock = constantsTs.slice(
+      constantsTs.indexOf('key: "browser.observationMode"'),
+      constantsTs.indexOf('key: "browser.observationMode"') + 320,
+    );
+    expect(obsBlock).toContain('section: "browser"');
     // engines / imageEngines 改 checks + 候选清单。
     expect(constantsTs).toContain('key: "browser.engines"');
     expect(constantsTs).toContain('key: "browser.imageEngines"');
@@ -1291,7 +1299,11 @@ describe("设置页长标签卡片布局类", () => {
     );
     expect(enginesBlock).toContain('kind: "checks"');
     expect(enginesBlock).toContain('label: "DuckDuckGo Lite"');
-    expect(enginesBlock).toContain('label: "Tavily"');
+    expect(enginesBlock).toContain('label: "AnySearch"');
+    // 2027-01-01 用户定案：付费 / 需绑卡引擎全部移除。
+    for (const paid of ["DeepSeek Search", "Tavily", "Exa", "Serper", "Firecrawl", "SearchApi"]) {
+      expect(enginesBlock).not.toContain(`label: "${paid}"`);
+    }
     const imageBlock = constantsTs.slice(
       constantsTs.indexOf('key: "browser.imageEngines"'),
       constantsTs.indexOf('key: "browser.imageEngines"') + 700,

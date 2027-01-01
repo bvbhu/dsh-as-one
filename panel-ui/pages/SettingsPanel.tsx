@@ -56,6 +56,7 @@ import { SettingsSelect, SuggestionInput } from "../components/SettingsSelect.js
 import { MultiValueInput } from "../components/MultiValueInput.js";
 import { PopoverField } from "../components/PopoverField.js";
 import { BotFileLibraryCard } from "../components/BotBindingTools.js";
+import { DecisionModelChain, type DecisionModelItem } from "../components/DecisionModelChain.js";
 import { fmtBytes } from "../format.js";
 import type {
   BotBindingsRead,
@@ -110,7 +111,7 @@ const SECTION_TITLES: Record<string, { title: string }> = {
     title: "决策模型（System One）",
   },
   browser: {
-    title: "浏览器任务",
+    title: "决策模型",
   },
   ui: {
     title: "界面",
@@ -147,7 +148,7 @@ const SETTINGS_TABS = [
   { key: "scheduler", label: "调度" },
   { key: "policy", label: "策略" },
   { key: "misc", label: "其他" },
-  { key: "browser", label: "浏览器任务" },
+  { key: "browser", label: "决策模型" },
   { key: "bot", label: "Bot" },
   { key: "yunzai", label: "Yunzai" },
 ] as const;
@@ -2699,43 +2700,33 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
     return field(section, { ...spec, label: spec.label.replace(/^浏览器任务 · /, "") });
   }
 
-  /** 决策模型 provider 候选：只取 protocol=systemone 的兼容供应商。 */
-  function systemOneProviderOptions(): Array<{ value: string; label: string }> {
-    return systemOneProviders.map((p) => ({
-      value: p.id,
-      label: p.id,
-    }));
-  }
-
-  /** 当前选中的 System One provider（拿它的模型 ID 列表做只读展示）。 */
-  function selectedSystemOneProvider(): ModelProvider | undefined {
-    const pid = (draft["browser.decision"]?.["browser.decision.provider"] ?? "").trim();
-    if (pid === "") return undefined;
-    return systemOneProviders.find((p) => p.id === pid);
-  }
-
   /**
-   * 决策模型卡：provider 下拉 + 调用策略 + 超时 + 观测模式 + 模型 ID 只读列表。
-   *
-   * ⚠️ 2027-01-01 用户定案：决策模型**不作为聚合模型** —— 模型 ID 改在兼容供应商页
-   * （System One provider）维护，这里只选 provider 与调用策略；模型 ID 只读展示，
-   * 让用户知道当前会调哪几个（顺序即主备顺序）。
+   * 决策模型卡（2027-01-01 用户定案，参考逻辑模型档链）：
+   * 两段直接列出所有 System One 决策模型（档链 + 没有在档链中的决策模型），
+   * 不提供 provider / 模型选择器；超时跟随「请求总超时时间」，观测模式在浏览器部分。
    */
   function browserDecisionCard(): React.JSX.Element | null {
-    const providerSpec = specOf("browser.decision.provider");
     const strategySpec = specOf("browser.decision.strategy");
-    const timeoutSpec = specOf("browser.decision.timeoutMs");
-    const observationSpec = specOf("browser.observationMode");
-    if (!providerSpec || !strategySpec) return null;
-    const providerValue = draft["browser.decision"]?.["browser.decision.provider"] ?? "";
-    const options = systemOneProviderOptions();
-    // 当前值不在候选里(用户手改过 / provider 还没建)也要显示,否则下拉显示空。
-    const providerOptions =
-      providerValue !== "" && !options.some((o) => o.value === providerValue)
-        ? [{ value: providerValue, label: providerValue }, ...options]
-        : options;
-    const selected = selectedSystemOneProvider();
-    const modelIds = (selected?.models ?? []).map((m) => m.id.split("/").slice(1).join("/"));
+    const chainSpec = specOf("browser.decision.chain");
+    if (!strategySpec || !chainSpec) return null;
+    const allModels: DecisionModelItem[] = [];
+    const seen = new Set<string>();
+    for (const p of systemOneProviders) {
+      for (const m of p.models ?? []) {
+        const bare = String(m.id || "").split("/").slice(1).join("/") || String(m.id || "");
+        if (!bare) continue;
+        const key = `${p.id}/${bare}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        allModels.push({ key, provider: p.id, model: bare });
+      }
+    }
+    const chainRaw = (draft["browser.decision"]?.["browser.decision.chain"] ?? "[]").trim();
+    let chain: string[] = [];
+    try {
+      const parsed: unknown = JSON.parse(chainRaw);
+      if (Array.isArray(parsed)) chain = parsed.map((v) => String(v || "").trim()).filter(Boolean);
+    } catch { /* 非法草稿按空档链处理 */ }
     return (
       <section id="browser.decision" className="card setting-card">
         <div className="card-head">
@@ -2744,53 +2735,18 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           </div>
         </div>
         <p className="setting-card-intro">
-          决策模型是「其他供应商」页里 protocol=System One 的 provider（地址如{" "}
-          <code>https://token.sensenova.cn/sensenova-decision/v1</code>）；Key 填在该
-          provider 的「API 密钥」框（归 as-one 凭据池，不读 DSH 凭据中心）。
-          模型 ID 在那一页维护，设置页只选 provider 与调用策略。
+          决策模型在「其他供应商」页维护（protocol=System One，Key 填在该 provider 的「API 密钥」框，
+          归 as-one 凭据池）。这里只按档链顺序决定主备，超时跟随「请求总超时时间」。
         </p>
         <div className="kv-grid">
-          <span className="k">决策模型 provider</span>
-          <span className="v">
-            <SettingsSelect
-              label="决策模型 provider"
-              value={providerValue}
-              busy={busy}
-              emptyLabel="未选择"
-              options={providerOptions}
-              onChange={(next) => setValue("browser.decision", providerSpec, next)}
-            />
-            {options.length === 0 ? (
-              <span className="field-help">
-                还没有 System One provider —— 去「其他供应商」页新建一个（协议选 System One）。
-              </span>
-            ) : providerSpec.help !== undefined && providerSpec.help !== "" ? (
-              <span className="field-help">{providerSpec.help}</span>
-            ) : null}
-          </span>
           {browserField("browser.decision", strategySpec)}
-          {timeoutSpec ? browserField("browser.decision", timeoutSpec) : null}
-          {observationSpec ? browserField("browser.decision", observationSpec) : null}
         </div>
-        {/* 模型 ID 只读列表：在兼容供应商页维护，这里只展示当前会调哪几个。 */}
-        <div className="kv-grid">
-          <span className="k">模型 ID</span>
-          <span className="v">
-            {modelIds.length === 0 ? (
-              <span className="field-help">
-                该 provider 还没有模型 ID —— 在「其他供应商」页的「模型 ID」区添加。
-              </span>
-            ) : (
-              <div className="setting-checks">
-                {modelIds.map((id) => (
-                  <span key={id} className="pill info">
-                    {id}
-                  </span>
-                ))}
-              </div>
-            )}
-          </span>
-        </div>
+        <DecisionModelChain
+          items={allModels}
+          chain={chain}
+          busy={busy}
+          onChangeChain={(next) => setValue("browser.decision", chainSpec, JSON.stringify(next))}
+        />
       </section>
     );
   }
@@ -2806,6 +2762,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       "browser.allowRiskyActions",
       "browser.maxDecisionCalls",
       "browser.checkTimeoutMs",
+      "browser.observationMode",
     ];
     const fields = keys
       .map((k) => specOf(k))
@@ -2825,13 +2782,12 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
   }
 
   /**
-   * 搜索与抓取卡：接管开关（复选框）、搜索引擎复选框组、付费兜底、图搜引擎组。
+   * 搜索与抓取卡：接管开关（复选框）、免费免绑卡搜索引擎复选框组、图搜引擎组。
    */
   function browserSearchCard(): React.JSX.Element | null {
     const takeoverSearch = specOf("browser.takeoverSearch");
     const takeoverFetch = specOf("browser.takeoverFetch");
     const engines = specOf("browser.engines");
-    const deepseek = specOf("browser.deepseek.enabled");
     const imageEngines = specOf("browser.imageEngines");
     if (!takeoverSearch || !takeoverFetch || !engines) return null;
     return (
@@ -2845,7 +2801,6 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           {browserField("browser", takeoverSearch)}
           {browserField("browser", takeoverFetch)}
           {browserField("browser", engines)}
-          {deepseek ? browserField("browser", deepseek) : null}
           {imageEngines ? browserField("browser", imageEngines) : null}
         </div>
       </section>

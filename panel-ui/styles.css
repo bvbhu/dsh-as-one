@@ -6191,3 +6191,49 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   color: var(--text-soft, #8a93a3);
   overflow-wrap: anywhere;
 }
+
+/* 决策模型档链（2027-01-01 用户定案，参考逻辑模型档链视觉）：
+   两段直接列出所有决策模型，无 provider/model 选择器；文本行 + 加入/移出按钮。 */
+.decision-chain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.decision-chain .chainHead + .nodeList {
+  margin-bottom: 6px;
+}
+.decision-chain .nodeRow {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--accent-soft, transparent);
+}
+.decision-chain .nodeRow .nodeText {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.decision-chain .nodeRow .nodeProvider {
+  width: auto;
+  flex: 0 0 auto;
+  color: var(--dim);
+}
+.decision-chain .nodeRow .nodeSlash {
+  color: var(--dim);
+}
+.decision-chain .nodeRow .nodeModel {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.decision-chain .nodeEmpty {
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--dim);
+}

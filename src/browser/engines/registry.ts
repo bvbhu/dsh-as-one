@@ -1,17 +1,13 @@
 /** 搜索引擎目录与动态加载（移植自源 src/engines/registry.mjs）。 */
 import type { EngineModule } from "./types.js";
 
+// 2027-01-01 用户定案：移除所有付费与需绑卡引擎（deepseek-search / exa / tavily /
+// serper / firecrawl / searchapi），只保留免费免绑卡引擎。
 export const ENGINES = [
   { id: "ddg-lite", label: "DuckDuckGo Lite", envKey: "", defaultOn: true, cost: "free", timeRange: true },
   { id: "bing", label: "Bing", envKey: "", defaultOn: true, cost: "free", timeRange: true },
   { id: "searxng", label: "SearXNG", envKey: "", defaultOn: true, cost: "free", timeRange: true },
-  { id: "anysearch", label: "AnySearch", envKey: "ANYSEARCH_API_KEY", defaultOn: true, cost: "free", timeRange: false },
-  { id: "deepseek-search", label: "DeepSeek Search API", envKey: "DEEPSEEK_API_KEY", defaultOn: false, cost: "paid", timeRange: true },
-  { id: "exa", label: "Exa", envKey: "EXA_API_KEY", defaultOn: false, cost: "keyed", timeRange: false },
-  { id: "tavily", label: "Tavily", envKey: "TAVILY_API_KEY", defaultOn: false, cost: "keyed", timeRange: true },
-  { id: "serper", label: "Serper", envKey: "SERPER_API_KEY", defaultOn: false, cost: "keyed", timeRange: true },
-  { id: "firecrawl", label: "Firecrawl", envKey: "FIRECRAWL_API_KEY", defaultOn: false, cost: "keyed", timeRange: true },
-  { id: "searchapi", label: "SearchApi.io", envKey: "SEARCHAPI_API_KEY", defaultOn: false, cost: "keyed", timeRange: false },
+  { id: "anysearch", label: "AnySearch", envKey: "", defaultOn: true, cost: "free", timeRange: false },
 ] as const;
 
 export type EngineId = (typeof ENGINES)[number]["id"];
@@ -29,12 +25,6 @@ export async function loadEngine(id: string): Promise<EngineModule | null> {
     case "bing": return asModule(await import("./bing.js"));
     case "searxng": return asModule(await import("./searxng.js"));
     case "anysearch": return asModule(await import("./anysearch.js"));
-    case "deepseek-search": return asModule(await import("./deepseek-search.js"));
-    case "tavily": return asModule(await import("./tavily.js"));
-    case "exa": return asModule(await import("./exa.js"));
-    case "serper": return asModule(await import("./serper.js"));
-    case "firecrawl": return asModule(await import("./firecrawl.js"));
-    case "searchapi": return asModule(await import("./searchapi.js"));
     default: return null;
   }
 }

@@ -377,10 +377,16 @@ describe("saveSettings · 浏览器任务字段（2027-01-01 定案）", () => {
     const setting = makeRepo();
     const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
     const res = await dom.methods.saveSettings({
-      "browser.engines": JSON.stringify(["ddg-lite", "bing", "exa"]),
+      "browser.engines": JSON.stringify(["ddg-lite", "bing", "anysearch"]),
     });
     expect(res.ok).toBe(true);
-    expect(setting.rows.get("browser.engines")).toBe('["ddg-lite","bing","exa"]');
+    expect(setting.rows.get("browser.engines")).toBe('["ddg-lite","bing","anysearch"]');
+    // 2027-01-01 用户定案：付费/需绑卡引擎已移除，旧值不再被接受。
+    const paid = await dom.methods.saveSettings({
+      "browser.engines": JSON.stringify(["ddg-lite", "exa"]),
+    });
+    expect(paid.ok).toBe(false);
+    expect(paid.message).toContain("exa");
   });
 
   it("browser.engines 含未知候选 → 拒绝落库（复选框组不接受手填杂项）", async () => {

@@ -101,7 +101,7 @@ export function LogicalModelsPage(): React.JSX.Element {
   const [catalog, setCatalog] = React.useState<Array<{ provider: string; model: string }>>([]);
   // 2027-01-01 用户定案：决策模型**不作为聚合模型** —— System One 决策 provider
   // 不再进聚合模型编辑器（候选只来自部署目录 = 已登记的聊天真实模型）；
-  // 决策模型 ID 在「其他供应商」页维护，设置页只选 provider + 调用策略。
+  // 决策模型 ID 在「其他供应商」页维护，设置页只调档链顺序与调用策略。
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [busy, setBusy] = React.useState(false);

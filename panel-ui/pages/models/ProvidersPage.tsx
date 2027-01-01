@@ -751,8 +751,8 @@ export default function ProvidersPage(): React.JSX.Element {
           <span className="pv-catalogTitle">模型 ID</span>
           <div className="pv-panel">
             <p className="pv-hint">
-              System One 决策模型:模型 ID 在此维护(一行一个,顺序即主备顺序);
-              决策模型在「设置 → 浏览器任务」里选 provider 与调用策略。
+              System One 决策模型:模型 ID 在此维护(一行一个);
+              在「设置 → 决策模型」里拖动档链调整主备顺序与调用策略。
               Key 填在本页该 provider 的「API 密钥」框(as-one 凭据池)。
             </p>
             {form.models.length === 0 ? (

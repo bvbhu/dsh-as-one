@@ -56,7 +56,7 @@ export const BROWSER_SETTING_KEYS = {
   decisionEndpoint: "browser.decision.endpoint",
   decisionModel: "browser.decision.model",
   decisionStrategy: "browser.decision.strategy",
-  decisionTimeoutMs: "browser.decision.timeoutMs",
+  decisionChain: "browser.decision.chain",
   decisionKeyRef: "browser.decision.keyRef",
   observationMode: "browser.observationMode",
   // 循环
@@ -90,9 +90,6 @@ export const BROWSER_SETTING_KEYS = {
   engineTimeoutMs: "browser.engineTimeoutMs",
   takeoverSearch: "browser.takeoverSearch",
   takeoverFetch: "browser.takeoverFetch",
-  deepseekEnabled: "browser.deepseek.enabled",
-  deepseekMaxPerCall: "browser.deepseek.maxPerCall",
-  deepseekDecideByModel: "browser.deepseek.decideByModel",
   // P3 抓取 / 浏览器回退 / 图搜
   browserRoutingEnabled: "browser.browserRouting.enabled",
   browserRoutingReuseOpenTab: "browser.browserRouting.reuseOpenTab",
@@ -127,7 +124,8 @@ export interface BrowserDecisionConfig {
    * 模型 ID 由兼容供应商页的 System One provider（real_model 行）维护。
    */
   strategy: DecisionStrategy;
-  timeoutMs: number;
+  /** 档链顺序（`provider/model` 全名数组）；空数组 = 按库顺序启用全部决策模型。 */
+  chain: string[];
   /** 兼容保留字段，P1 不用于取钥（决策 Key 来自 as-one provider 凭据）。 */
   keyRef: string;
   observationMode: ObservationMode;
@@ -151,7 +149,6 @@ export interface BrowserConfig {
   engineTimeoutMs: number;
   takeoverSearch: boolean;
   takeoverFetch: boolean;
-  deepseekSearch: { enabled: boolean; maxPerCall: number; decideByModel: boolean };
   // P3 抓取 / 图搜 / 缓存
   browserRouting: {
     enabled: boolean;
@@ -202,7 +199,7 @@ export const DEFAULT_CONFIG: BrowserConfig = {
     presetEndpoint: DECISION_PRESETS.sensenova.endpoint,
     model: DECISION_PRESETS.sensenova.model,
     strategy: "ordered",
-    timeoutMs: 20000,
+    chain: [],
     keyRef: "",
     observationMode: "text",
   },
@@ -213,7 +210,6 @@ export const DEFAULT_CONFIG: BrowserConfig = {
   engineTimeoutMs: 8000,
   takeoverSearch: true,
   takeoverFetch: true,
-  deepseekSearch: { enabled: false, maxPerCall: 1, decideByModel: true },
   browserRouting: { enabled: true, reuseOpenTab: true, fallbackOnHttpFailure: true, minChars: 400, browserWaitMs: 1500 },
   maxCharsPerPage: 200000,
   imageEngines: ["saucenao", "iqdb", "tracemoe"],
@@ -291,6 +287,18 @@ function strList(value: unknown, fallback: readonly string[], allowed?: readonly
   return [...new Set(list)];
 }
 
+/** 决策模型档链：JSON 数组或逗号分隔字符串；过滤空项与重复，保持顺序。 */
+function chainOf(value: unknown): string[] {
+  let raw: unknown = value;
+  if (typeof raw === "string") {
+    const text = raw.trim();
+    if (!text) return [];
+    try { raw = JSON.parse(text); } catch { raw = text.split(/[\s,;]+/); }
+  }
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.map((v) => String(v || "").trim()).filter(Boolean))];
+}
+
 export function defaultRoot(): string {
   return process.env.DSH_BROWSER_TASK_ROOT || join(homedir(), ".as-one", "browser-task");
 }
@@ -328,9 +336,10 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
       presetEndpoint: presetDefault.endpoint,
       model: str(g(K.decisionModel), presetDefault.model),
       // 决策调用策略：非法/空 → ordered（2027-01-01 用户定案）。
-      strategy,
-      timeoutMs: clampInt(g(K.decisionTimeoutMs), DEFAULT_CONFIG.decision.timeoutMs, 1000, 120000),
-      keyRef: str(g(K.decisionKeyRef), ""),
+        strategy,
+        // 决策超时跟随「请求总超时时间（秒）」，不再作为独立设置项（2027-01-01 用户定案）。
+        chain: chainOf(g(K.decisionChain)),
+        keyRef: str(g(K.decisionKeyRef), ""),
       observationMode: str(g(K.observationMode), "text") === "text+image" ? "text+image" : "text",
     },
     engines: strList(g(K.engines), DEFAULT_CONFIG.engines, SEARCH_ENGINE_IDS),
@@ -340,11 +349,6 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
     engineTimeoutMs: clampInt(g(K.engineTimeoutMs), DEFAULT_CONFIG.engineTimeoutMs, 1000, 60000),
     takeoverSearch: bool(g(K.takeoverSearch), DEFAULT_CONFIG.takeoverSearch),
     takeoverFetch: bool(g(K.takeoverFetch), DEFAULT_CONFIG.takeoverFetch),
-    deepseekSearch: {
-      enabled: bool(g(K.deepseekEnabled), false),
-      maxPerCall: clampInt(g(K.deepseekMaxPerCall), 1, 0, 5),
-      decideByModel: bool(g(K.deepseekDecideByModel), true),
-    },
     browserRouting: {
       enabled: bool(g(K.browserRoutingEnabled), true),
       reuseOpenTab: bool(g(K.browserRoutingReuseOpenTab), true),
@@ -394,8 +398,7 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
 function engineIds(): { SEARCH_ENGINE_IDS: readonly string[] } {
   return {
     SEARCH_ENGINE_IDS: [
-      "ddg-lite", "bing", "searxng", "anysearch", "deepseek-search",
-      "exa", "tavily", "serper", "firecrawl", "searchapi",
+      "ddg-lite", "bing", "searxng", "anysearch",
     ],
   };
 }
@@ -409,7 +412,7 @@ export function normalizeBrowserConfig(raw: Record<string, unknown> = {}): Brows
   flat[BROWSER_SETTING_KEYS.decisionPreset] = d.preset;
   flat[BROWSER_SETTING_KEYS.decisionEndpoint] = d.endpoint;
   flat[BROWSER_SETTING_KEYS.decisionModel] = d.model;
-  flat[BROWSER_SETTING_KEYS.decisionTimeoutMs] = d.timeoutMs;
+  flat[BROWSER_SETTING_KEYS.decisionChain] = d.chain;
   flat[BROWSER_SETTING_KEYS.decisionKeyRef] = d.keyRef;
   flat[BROWSER_SETTING_KEYS.observationMode] = raw.observationMode;
   flat[BROWSER_SETTING_KEYS.maxSteps] = raw.maxSteps;
@@ -438,9 +441,6 @@ export function normalizeBrowserConfig(raw: Record<string, unknown> = {}): Brows
   flat[BROWSER_SETTING_KEYS.engineTimeoutMs] = raw.engineTimeoutMs;
   flat[BROWSER_SETTING_KEYS.takeoverSearch] = raw.takeoverSearch;
   flat[BROWSER_SETTING_KEYS.takeoverFetch] = raw.takeoverFetch;
-  flat[BROWSER_SETTING_KEYS.deepseekEnabled] = (raw.deepseekSearch as Record<string, unknown> | undefined)?.enabled;
-  flat[BROWSER_SETTING_KEYS.deepseekMaxPerCall] = (raw.deepseekSearch as Record<string, unknown> | undefined)?.maxPerCall;
-  flat[BROWSER_SETTING_KEYS.deepseekDecideByModel] = (raw.deepseekSearch as Record<string, unknown> | undefined)?.decideByModel;
   flat[BROWSER_SETTING_KEYS.browserRoutingEnabled] = (raw.browserRouting as Record<string, unknown> | undefined)?.enabled;
   flat[BROWSER_SETTING_KEYS.browserRoutingReuseOpenTab] = (raw.browserRouting as Record<string, unknown> | undefined)?.reuseOpenTab;
   flat[BROWSER_SETTING_KEYS.browserRoutingFallbackOnHttpFailure] = (raw.browserRouting as Record<string, unknown> | undefined)?.fallbackOnHttpFailure;

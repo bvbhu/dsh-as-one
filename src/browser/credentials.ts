@@ -47,6 +47,38 @@ export interface DecisionProviderDeps {
    * 缺省 = 认为全部模型都可用（测试场景）。
    */
   health?: DecisionHealthPort;
+  /**
+   * 全部 System One provider（2027-01-01 用户定案：决策模型不再绑定到单个 provider，
+   * 档链跨 provider 直接列出所有决策模型）。缺省 = 回落 `getProvider(providerId)`。
+   */
+  listSystemOneProviders?: () => Array<{ id: string; protocol?: string; baseUrl?: string | null }>;
+}
+
+/** 决策模型全名（档链存储格式），与面板「其他供应商」页的 `provider/model` 一致。 */
+export function decisionModelKey(providerId: string, model: string): string {
+  return `${providerId}/${model}`;
+}
+
+/**
+ * 按档链顺序筛选决策模型；空档链 = 启用全部（首次默认，不改既有行为）。
+ * 档链里已失效的模型名静默忽略，避免整条链瘫痪。
+ */
+export function orderDecisionModels<T extends { providerId: string; model: string }>(
+  candidates: readonly T[],
+  chain: readonly string[],
+): T[] {
+  if (chain.length === 0) return [...candidates];
+  const byKey = new Map(candidates.map((c) => [decisionModelKey(c.providerId, c.model), c]));
+  const out: T[] = [];
+  const seen = new Set<string>();
+  for (const key of chain) {
+    const hit = byKey.get(key);
+    if (hit && !seen.has(key)) {
+      out.push(hit);
+      seen.add(key);
+    }
+  }
+  return out;
 }
 
 /** 健康表的**最小**端口（结构镜像 core 的 HealthRegistry，避免深依赖）。 */
@@ -204,16 +236,14 @@ export function orderDecisionSources(
 }
 
 /**
- * 解析决策来源计划（2027-01-01 用户定案：模型 ID + 调用策略）。
+ * 解析决策来源计划（2027-01-01 用户定案：档链 + 调用策略）。
  *
- * 1. provider = `browser.decision.provider`（空 → sensenova-decision）；
- *    endpoint = 显式 endpoint → provider.base_url(+`/systemone`) → preset 默认端点（缺失不抛，告警）；
- * 2. 模型 ID 列表 = `deps.listModels(providerId)`（real_model 行、库顺序）；空 → 回落
- *    `browser.decision.model` 单模型（`legacyFallback`）；无任何 key → sources=[]（调用方回落
- *    单 provider 回调，得到旧 NO_API_KEY）；
- * 3. 逐模型过滤冷却：该模型名下**全部**有 key 的端点都在冷却 → 跳过（`skipped`）；全被跳过 →
- *    回落兼容单模型并告警；
- * 4. 按 `config.decision.strategy` 排列（ordered / round-robin / random）。
+ * 1. 候选 = 全部 System One provider 的 real_model 行（`provider/model`）；
+ * 2. `browser.decision.chain`（空 = 全部）筛选并定序；无候选 → 回落兼容单模型；
+ * 3. 每个 provider 的 endpoint = 显式 endpoint → provider.base_url(+`/systemone`) → preset 默认；
+ *    无任何 key → sources=[]（调用方回落单 provider 回调，得到旧 NO_API_KEY）；
+ * 4. 逐模型过滤冷却；全被跳过 → 回落兼容单模型并告警；
+ * 5. 按 `config.decision.strategy` 排列（ordered / round-robin / random）。
  *
  * 不发网络、不打印任何 key；`nowSec` / `rotation` / `random` 便于测试注入。
  */
@@ -239,23 +269,47 @@ export async function resolveDecisionSources(
     warnings.push(`决策 provider ${providerId} 无 base_url，已回落预设端点 ${endpoint || "(空)"}`);
   }
 
-  // 模型 ID 来自所选 provider 的 real_model 行（保持 DB 返回顺序；去空/去重不改序）。
-  let modelIds: string[] = [];
-  if (typeof deps.listModels === "function") {
+  // 候选 = 全部 System One provider 的 real_model 行（按 DB 顺序，去空/去重）。
+  let providers = deps.listSystemOneProviders?.().filter((p) => p.protocol === "systemone") ?? [];
+  if (providers.length === 0) {
+    // 没有 System One provider 列表（旧宿主 / 仅单 provider 测试）时，仍按兼容 provider
+    // 读它的模型行 —— provider 不存在也保留告警与 preset 端点回落（旧行为）。
+    providers = [{ id: providerId, protocol: "systemone", baseUrl: pdef?.baseUrl ?? null }];
+  }
+  const candidates: Array<{ providerId: string; model: string; endpoint: string }> = [];
+  for (const p of providers) {
+    if (typeof deps.listModels !== "function") continue;
+    let list: string[] = [];
     try {
-      modelIds = [...new Set((deps.listModels(providerId) || []).map((m) => String(m ?? "").trim()).filter(Boolean))];
+      list = (deps.listModels(p.id) || []).map((m) => String(m ?? "").trim()).filter(Boolean);
     } catch {
-      modelIds = [];
+      list = [];
+    }
+    const ep = explicitEndpoint || decisionEndpointOf(p.baseUrl, config.decision.presetEndpoint) || endpoint;
+    for (const model of [...new Set(list)]) {
+      candidates.push({ providerId: p.id, model, endpoint: ep });
     }
   }
-  let legacyFallback = modelIds.length === 0;
-  if (legacyFallback) {
-    // provider 没有任何模型行 → 回落兼容字段 browser.decision.model（单模型）。
-    modelIds = [legacyModel];
+  const chained = orderDecisionModels(candidates, config.decision.chain);
+  let legacyFallback = chained.length === 0;
+  const active = legacyFallback ? candidates : chained;
+  if (legacyFallback && candidates.length > 0) {
+    warnings.push("决策档链里没有可用模型，已回落全部决策模型");
+    legacyFallback = false;
+  }
+  if (active.length === 0) {
+    // 没有任何决策模型行 → 回落兼容字段 browser.decision.model（单模型）。
+    active.push({ providerId, model: legacyModel, endpoint });
+    legacyFallback = true;
   }
 
-  const { keys, usernames } = await credentialsOf(providerId, deps);
-  if (keys.length === 0) {
+  const credsCache = new Map<string, { keys: string[]; usernames: string[] }>();
+  for (const item of active) {
+    if (!credsCache.has(item.providerId)) {
+      credsCache.set(item.providerId, await credentialsOf(item.providerId, deps));
+    }
+  }
+  if ([...credsCache.values()].every((c) => c.keys.length === 0)) {
     return {
       strategy,
       providerId,
@@ -267,23 +321,27 @@ export async function resolveDecisionSources(
   }
 
   const built: DecisionSource[] = [];
-  for (const model of modelIds) {
-    const endpointIds = usernames.map((u) => endpointIdOf(providerId, model, u));
+  for (const item of active) {
+    const { keys, usernames } = credsCache.get(item.providerId) ?? { keys: [], usernames: [] };
+    if (keys.length === 0) continue;
+    const endpointIds = usernames.map((u) => endpointIdOf(item.providerId, item.model, u));
     if (endpointIds.length > 0 && endpointIds.every((id) => isCooling(deps.health?.get(id), nowSec))) {
-      skipped.push({ provider: providerId, model, reason: "全部端点冷却中" });
+      skipped.push({ provider: item.providerId, model: item.model, reason: "全部端点冷却中" });
       continue;
     }
-    built.push({ providerId, endpoint, model, keys, endpointIds });
+    built.push({ providerId: item.providerId, endpoint: item.endpoint, model: item.model, keys, endpointIds });
   }
 
   if (built.length === 0) {
     // 模型全被冷却跳过 → 回落兼容单模型（与上一版「成员全不可用 → 单 provider」一致，不抛）。
-    const fallbackEndpointIds = usernames.map((u) => endpointIdOf(providerId, legacyModel, u));
+    const fallbackProvider = active[0]?.providerId ?? providerId;
+    const fallbackCreds = credsCache.get(fallbackProvider) ?? { keys: [], usernames: [] };
+    const fallbackEndpointIds = fallbackCreds.usernames.map((u) => endpointIdOf(fallbackProvider, legacyModel, u));
     const detail = skipped.map((s) => s.model).join("、");
     return {
       strategy,
       providerId,
-      sources: [{ providerId, endpoint, model: legacyModel, keys, endpointIds: fallbackEndpointIds }],
+      sources: [{ providerId: fallbackProvider, endpoint: active[0]?.endpoint ?? endpoint, model: legacyModel, keys: fallbackCreds.keys, endpointIds: fallbackEndpointIds }],
       skipped,
       warnings: [...warnings, `决策 provider ${providerId} 的模型都在冷却中（${detail}），已回落兼容单模型 ${legacyModel}`],
       legacyFallback: true,

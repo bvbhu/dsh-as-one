@@ -14,6 +14,7 @@ import {
   legacyDecisionModel,
   markDecisionSourceFailed,
   markDecisionSourceOk,
+  orderDecisionModels,
   orderDecisionSources,
   resolveDecisionSource,
   resolveDecisionSources,
@@ -130,6 +131,57 @@ describe("browser.decision.strategy 与兼容单模型配置", () => {
       expect(legacyDecisionModel(fromPreset)).toBe(readBrowserConfig((k) => k === BROWSER_SETTING_KEYS.decisionPreset ? preset : null).decision.model);
       expect(legacyDecisionModel({ ...fromPreset, decision: { ...fromPreset.decision, model: "  " } })).toBe(fromPreset.decision.model);
     }
+  });
+});
+
+describe("决策档链：跨全部 System One provider 列出所有决策模型（2027-01-01 用户定案）", () => {
+  function chainDeps(): DecisionProviderDeps {
+    const vault = makeVault({
+      "sensenova-decision": [{ username: "u1", secret: "SEN-DUMMY" }],
+      "typesafe-decision": [{ username: "u2", secret: "TYPE-DUMMY" }],
+    });
+    const modelsByProvider: Record<string, string[]> = {
+      "sensenova-decision": ["m1", "m2"],
+      "typesafe-decision": ["t1"],
+    };
+    return {
+      getProvider: vi.fn((id: string) => PROVIDERS[id] ?? null),
+      vault,
+      listModels: vi.fn((pid: string) => modelsByProvider[pid] ?? []),
+      listSystemOneProviders: () => [PROVIDERS["sensenova-decision"]!, PROVIDERS["typesafe-decision"]!, PROVIDERS["openai-p"]!],
+    };
+  }
+
+  it("orderDecisionModels：空档链保留全部；非空按档链筛选定序并忽略失效条目", () => {
+    const candidates = [
+      { providerId: "a", model: "m1" },
+      { providerId: "b", model: "m2" },
+      { providerId: "a", model: "m3" },
+    ];
+    expect(orderDecisionModels(candidates, []).map((c) => `${c.providerId}/${c.model}`)).toEqual(["a/m1", "b/m2", "a/m3"]);
+    expect(orderDecisionModels(candidates, ["a/m3", "gone/x", "b/m2"]).map((c) => `${c.providerId}/${c.model}`)).toEqual(["a/m3", "b/m2"]);
+  });
+
+  it("空档链 = 全部 System One provider 的模型按目录顺序，各带自己的端点与 key", async () => {
+    const plan = await resolveDecisionSources(makeConfig(), chainDeps());
+    expect(plan.sources.map((s) => `${s.providerId}/${s.model}`)).toEqual([
+      "sensenova-decision/m1",
+      "sensenova-decision/m2",
+      "typesafe-decision/t1",
+    ]);
+    expect(plan.sources[2]?.endpoint).toBe(`${ORIGIN}/typesafe/v1/systemone`);
+    expect(plan.sources[2]?.keys).toEqual(["TYPE-DUMMY"]);
+  });
+
+  it("档链筛选并定序；未入链模型不参与", async () => {
+    const cfg = makeConfig({
+      [BROWSER_SETTING_KEYS.decisionChain]: JSON.stringify(["typesafe-decision/t1", "sensenova-decision/m2"]),
+    });
+    const plan = await resolveDecisionSources(cfg, chainDeps());
+    expect(plan.sources.map((s) => `${s.providerId}/${s.model}`)).toEqual([
+      "typesafe-decision/t1",
+      "sensenova-decision/m2",
+    ]);
   });
 });
 

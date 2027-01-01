@@ -635,12 +635,15 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   // 2027-01-01 用户定案：决策模型**不作为聚合模型** —— 模型 ID 在兼容供应商页
   // （System One provider 的 real_model 行）维护，设置页只选 provider + 调用策略。
   {
+    // 2027-01-01 用户定案：决策模型卡两段直接列出所有 System One 决策模型，
+    // 不再提供 provider / 模型选择器 —— provider 仅作 legacy 兼容与默认端点回落。
     key: "browser.decision.provider",
     def: "sensenova-decision",
     kind: "str",
     label: "决策模型 provider",
     section: "browser.decision",
     help: "选「其他供应商」页里 protocol=System One 的 provider（设置页下拉选择）；它的 base_url 与凭据、模型 ID 都在那一页维护。",
+    hidden: true,
   },
   {
     // 2027-01-01:预设/端点不再展示 —— provider 下拉选定后端点与模型都由该
@@ -678,8 +681,8 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     hidden: true,
   },
   {
-    // 2027-01-01 用户定案：调用策略（决策模型不作为聚合模型，改由这里指定）。
-    // 机器键与 src/browser/config.ts 的 DECISION_STRATEGIES 逐字对齐。
+    // 2027-01-01 用户定案：调用策略作用于**档链**（ordered 按拖动顺序，
+    // round-robin / random 在档链内轮换）。机器键与 src/browser/config.ts 对齐。
     key: "browser.decision.strategy",
     def: "ordered",
     kind: "enum",
@@ -690,16 +693,17 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
       { value: "round-robin", label: "轮询" },
       { value: "random", label: "随机" },
     ],
-    help: "对所选 System One provider 的模型 ID 生效：按模型顺序（主备）、轮询、随机。",
+    help: "对档链中的决策模型生效：按拖动顺序（主备）、轮询、随机。",
   },
   {
-    key: "browser.decision.timeoutMs",
-    def: "20000",
-    kind: "int",
-    label: "决策超时（毫秒）",
-    min: 1000,
-    max: 120000,
+    // 决策档链（2027-01-01 用户定案）：按优先级排列的完整决策模型 ID
+    // (`provider/model`)。空数组 = 首次默认，按库顺序启用全部决策模型。
+    key: "browser.decision.chain",
+    def: "[]",
+    kind: "json",
+    label: "决策模型档链",
     section: "browser.decision",
+    hidden: true,
   },
   {
     key: "browser.decision.keyRef",
@@ -715,7 +719,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     def: "text",
     kind: "enum",
     label: "观测模式",
-    section: "browser.decision",
+    section: "browser",
     options: [
       { value: "text", label: "仅页面树" },
       { value: "text+image", label: "页面树 + 每步截图" },
@@ -927,14 +931,8 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
       { value: "bing", label: "Bing" },
       { value: "searxng", label: "SearXNG" },
       { value: "anysearch", label: "AnySearch" },
-      { value: "deepseek-search", label: "DeepSeek Search" },
-      { value: "exa", label: "Exa" },
-      { value: "tavily", label: "Tavily" },
-      { value: "serper", label: "Serper" },
-      { value: "firecrawl", label: "Firecrawl" },
-      { value: "searchapi", label: "SearchApi" },
     ],
-    help: "勾选的引擎参与搜索（付费引擎需在 DSH 凭据中心配 Key）；全不勾 = 不用搜索池。",
+    help: "勾选的引擎参与搜索（仅免费免绑卡引擎）；全不勾 = 不用搜索池。",
   },
   {
     key: "browser.fallbackOrder",
@@ -988,31 +986,6 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     label: "浏览器任务 · 接管 web_fetch",
     section: "browser",
     help: "仅当当前抓取 provider 未设置、为官方默认或已失效时接管。",
-  },
-  {
-    key: "browser.deepseek.enabled",
-    def: "0",
-    kind: "bool",
-    label: "付费 DeepSeek Search 兜底",
-    section: "browser",
-  },
-  {
-    key: "browser.deepseek.maxPerCall",
-    def: "1",
-    kind: "int",
-    label: "浏览器任务 · 每次最多付费搜索次数",
-    min: 0,
-    max: 5,
-    section: "browser",
-    advanced: true,
-  },
-  {
-    key: "browser.deepseek.decideByModel",
-    def: "1",
-    kind: "bool",
-    label: "浏览器任务 · 付费兜底由决策模型判断",
-    section: "browser",
-    advanced: true,
   },
   // ── P3 抓取 / 浏览器回退 / 图搜 / 缓存 ──
   {

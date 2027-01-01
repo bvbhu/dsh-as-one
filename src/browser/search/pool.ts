@@ -1,17 +1,15 @@
 /**
  * Search pool — 移植自源插件 `src/search/pool.mjs`。
  *
- * 并发跑选中的引擎、规范化去重、按 fallbackOrder 回退、失败引擎冷却，
- * 并按 deepseekSearch 开关让决策模型决定是否补一次付费 DeepSeek Search。
+ * 并发跑选中的免费免绑卡引擎、规范化去重、按 fallbackOrder 回退、失败引擎冷却。
  * 模型可见输出严格是核心契约 `{ sources, truncated }`，诊断只进日志。
- * 所有搜索 API Key 从 DSH 凭据中心读取（dsh-credentials.ts），不落日志。
+ * 2027-01-01 用户定案：移除所有付费 / 需绑卡引擎，不再使用付费兜底。
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { engineMeta, loadEngine } from "../engines/registry.js";
+import { loadEngine } from "../engines/registry.js";
 import { resetIgnoredKey } from "../engines/anysearch.js";
-import { resolveKey, resolveKeys } from "../dsh-credentials.js";
 import type { BrowserConfig } from "../config.js";
 import type { SearchResult } from "../engines/types.js";
 
@@ -99,22 +97,6 @@ export function classifyError(error: unknown): string {
   return "unknown";
 }
 
-/** Query relevance heuristic: does any query token appear in the top results? */
-export function looksRelevant(query: string, results: SearchResult[]): boolean {
-  const text = results.slice(0, 3).map((r) => `${r.title || ""} ${r.snippet || ""} ${r.url || ""}`).join(" ").toLowerCase();
-  if (!text.trim()) return false;
-  const q = String(query || "").toLowerCase();
-  const tokens = new Set<string>();
-  for (const word of q.match(/[a-z0-9]{2,}/g) || []) tokens.add(word);
-  const cjk = q.match(/[\u4e00-\u9fff]+/g) || [];
-  for (const run of cjk) {
-    for (let i = 0; i + 1 < run.length; i += 1) tokens.add(run.slice(i, i + 2));
-  }
-  if (tokens.size === 0) return true;
-  for (const token of tokens) if (text.includes(token)) return true;
-  return false;
-}
-
 function cachePath(root: string): string {
   return join(root, "search-cache.json");
 }
@@ -147,15 +129,12 @@ export function clearSearchCache(root: string): void {
 
 export interface SearchPoolDeps {
   getConfig: () => BrowserConfig;
-  /** DSH 宿主 ctx（提供 credentials 服务） */
-  ctx?: unknown;
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
-  getDecision?: () => Promise<{ ask: (args: { state: string; questions: Record<string, unknown> }) => Promise<{ answers: Record<string, Record<string, unknown>> }> } | null>;
 }
 
-export function createSearchPool({ getConfig, ctx, logger, getDecision }: SearchPoolDeps) {
+export function createSearchPool({ getConfig, logger }: SearchPoolDeps) {
   const cooldowns = new Map<string, number>();
-  const stats = { paidSearches: 0, calls: 0 };
+  const stats = { calls: 0 };
 
   function isCooling(engine: string): boolean {
     const until = cooldowns.get(engine);
@@ -181,54 +160,17 @@ export function createSearchPool({ getConfig, ctx, logger, getDecision }: Search
     bingMarket?: string;
   }) {
     const started = Date.now();
-    const meta = engineMeta(engineId);
     const mod = await loadEngine(engineId);
     if (!mod) return { id: engineId, results: [] as SearchResult[], error: "引擎未实现", ms: 0 };
-    let apiKey = "";
-    if (meta.envKey) {
-      apiKey = (await resolveKeys(ctx, meta.envKey))[0] || "";
-      if (!apiKey) return { id: engineId, results: [] as SearchResult[], skipped: "缺少凭据", ms: 0 };
-    }
+    // 仅保留免 key 引擎；anysearch 的可选 key 也不再读，避免误绑付费服务。
     try {
-      const outcome = await mod.search({ query, maxResults, timeRange, signal, proxyUrl, timeoutMs, apiKey, bingMarket });
+      const outcome = await mod.search({ query, maxResults, timeRange, signal, proxyUrl, timeoutMs, bingMarket });
       const results = Array.isArray(outcome?.results) ? outcome.results : [];
       return { id: engineId, results, note: outcome?.note, ms: Date.now() - started };
     } catch (error) {
       const cls = classifyError(error);
       cool(engineId, cls);
       return { id: engineId, results: [] as SearchResult[], error: String((error as Error)?.message || error).slice(0, 200), cls, ms: Date.now() - started };
-    }
-  }
-
-  async function decidePaid({ query, results, config }: { query: string; results: MergedSource[]; config: BrowserConfig }): Promise<boolean> {
-    const ds = config.deepseekSearch;
-    if (!ds.enabled) return false;
-    if (stats.paidSearches >= ds.maxPerCall) return false;
-    const key = await resolveKey(ctx, "DEEPSEEK_API_KEY");
-    if (!key) return false;
-    if (results.length > 0 && looksRelevant(query, results)) return false;
-    if (!ds.decideByModel) return true;
-    const decision = typeof getDecision === "function" ? await getDecision() : null;
-    if (!decision) return false;
-    try {
-      const answer = await decision.ask({
-        state: JSON.stringify({
-          query,
-          reason: results.length === 0 ? "free engines returned 0 results" : "free results look irrelevant to the query",
-          results: results.slice(0, 3).map((r) => ({ title: r.title, snippet: r.snippet, url: r.url })),
-        }),
-        questions: {
-          need_paid: {
-            type: "noul",
-            instructions: "免费搜索的质量是否不足以回答该查询，需要付费搜索补一次？",
-            criteria: { true: "免费结果为空或与查询无关，值得付费补搜一次", false: "免费结果已够用，不需要付费" },
-          },
-        },
-      });
-      return Number(answer?.answers?.need_paid?.noul || 0) > 0.6;
-    } catch (error) {
-      logger?.warn?.(`[browser-task] paid-search decision failed: ${error instanceof Error ? error.message : String(error)}`);
-      return false;
     }
   }
 
@@ -248,7 +190,7 @@ export function createSearchPool({ getConfig, ctx, logger, getDecision }: Search
     if (config.cacheEnabled && useCache) {
       const hit = readCache(config.root).entries[key];
       if (hit && Date.now() - hit.at < config.cacheTtlHours * 3600000) {
-        return { sources: hit.sources, truncated: hit.truncated, diagnostics: { cached: true, engines: [], paidSearches: stats.paidSearches } };
+        return { sources: hit.sources, truncated: hit.truncated, diagnostics: { cached: true, engines: [] } };
       }
     }
 
@@ -264,7 +206,6 @@ export function createSearchPool({ getConfig, ctx, logger, getDecision }: Search
       const report = await runOne(id, opts);
       reports.push({
         id,
-        ...(report.skipped ? { skipped: report.skipped } : {}),
         ...(report.error ? { error: report.error } : {}),
         count: report.results.length,
         ms: report.ms,
@@ -281,28 +222,16 @@ export function createSearchPool({ getConfig, ctx, logger, getDecision }: Search
       for (const id of config.fallbackOrder) {
         if (remaining() < 1000) break;
         if (wanted.includes(id) || isCooling(id)) continue;
-        if (!config.engines.includes(id) && id !== "deepseek-search") continue;
+        if (!config.engines.includes(id)) continue;
         await runEngine(id);
         merged = mergeResults(perEngineResults, limit, config.blockedDomains);
         if (merged.length > 0) break;
       }
     }
 
-    let paidUsed = false;
-    if (await decidePaid({ query, results: merged, config })) {
-      const report = await runOne("deepseek-search", { ...opts, timeoutMs: Math.min(20000, Math.max(3000, budget)) });
-      reports.push({ id: "deepseek-search", count: report.results.length, ms: report.ms, paid: true, ...(report.error ? { error: report.error } : {}) });
-      if (report.results.length) {
-        paidUsed = true;
-        stats.paidSearches += 1;
-        perEngineResults.push({ engine: "deepseek-search", results: report.results });
-        merged = mergeResults(perEngineResults, limit, config.blockedDomains);
-      }
-    }
-
     const sources = toCoreSources(merged);
     const truncated = merged.length >= limit;
-    const diagnostics = { cached: false, elapsedMs: Date.now() - startedAt, engines: reports, paidSearches: stats.paidSearches, paidUsed };
+    const diagnostics = { cached: false, elapsedMs: Date.now() - startedAt, engines: reports };
     if (sources.length > 0 && config.cacheEnabled && config.cacheTtlHours > 0) {
       try {
         const cache = readCache(config.root);
