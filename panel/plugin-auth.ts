@@ -135,8 +135,13 @@ export interface PluginAuthMethods {
   pluginLoginStatus(sessionId: string): Promise<PluginLoginResult>;
   /** 调 provider.models 列模型。可选账号参数（task-24）：传 secret/username 精确匹配，不传取第一条。 */
   pluginModels(providerId: string, account?: string): Promise<PluginModelsResult>;
-  /** 调 auth.usage 取额度窗口与动作按钮（L2；面板链路，不是推理链路）。可选账号参数同上。 */
-  pluginUsage(providerId: string, account?: string): Promise<PluginUsageResult>;
+  /**
+   * 调 auth.usage 取额度窗口与动作按钮（L2；面板链路，不是推理链路）。可选账号参数同上。
+   *
+   * `force`（可选第三参，2027-01-01）：`true` 强制真读上游、绕过宿主 usage 周期
+   * 缓存 —— 渠道页「全部刷新」用它；`false`/不传守周期缓存（自动路径）。
+   */
+  pluginUsage(providerId: string, account?: string, force?: boolean): Promise<PluginUsageResult>;
   /** 调 auth.action 执行额度卡上的动作（L3；只把插件回的 message 显示出来）。可选账号参数同上。 */
   pluginAction(
     providerId: string,
@@ -202,10 +207,15 @@ export function createPluginAuthDomain(ctx: PanelContext): { methods: PluginAuth
         if (!cap) return { ok: false, error: UNAVAILABLE };
         return cap.pluginModels(providerId, account);
       },
-      async pluginUsage(providerId: string, account?: string): Promise<PluginUsageResult> {
+      async pluginUsage(
+        providerId: string,
+        account?: string,
+        force?: boolean,
+      ): Promise<PluginUsageResult> {
         const cap = ctx.pluginAuth;
         if (!cap) return { ok: false, error: UNAVAILABLE };
-        return cap.pluginUsage(providerId, account);
+        // force 原样转发（可选，向后兼容）：宿主的 usage 周期缓存闸由它决定放不放行。
+        return cap.pluginUsage(providerId, account, force);
       },
       async pluginAction(
         providerId: string,

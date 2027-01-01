@@ -93,8 +93,8 @@ export interface ChannelsSyncDeps {
 export interface ChannelsSyncDomain {
   /** 冷却毫秒(读 external_refresh.interval_hours)。 */
   chQuotaCooldownMs: () => number;
-  /** 单账号额度探针(trae/workbuddy),失败记 error 不抛。 */
-  chQuotaFetch: (pid: string, username: string) => Promise<QuotaSnapshot | null>;
+  /** 单账号额度探针(trae/workbuddy),失败记 error 不抛。`force=true` 强制重读上游（含插件 usage 缓存）。 */
+  chQuotaFetch: (pid: string, username: string, force?: boolean) => Promise<QuotaSnapshot | null>;
   /** 目录冷却状态(页面措辞用)。 */
   catalogCooldownStateOf: (pid: string) => AutoRefreshInfo;
   /** 额度按需拉取(冷却/单飞,fire-and-forget)。 */
@@ -288,6 +288,7 @@ export function createChannelsSyncDomain(
   const pluginQuotaSnapshotOf = async (
     pid: string,
     username: string,
+    force = false,
   ): Promise<QuotaSnapshot | null | undefined> => {
     // ⚠️ 2026-12-21：SenseNova 走**原生探针**（panel/sensenova.ts 的 snQuotaFetch），
     // 不走插件 auth.usage。原因：迁移后的 magpie-sensenova 在加载时把
@@ -329,7 +330,13 @@ export function createChannelsSyncDomain(
       // 额度窗口。多账号渠道（minimax 两号、workbuddy 两号）于是：一个号的成功
       // 数字被复制到另一个号头上，另一个号的 `resetsAt` 也就跟着「不是它的」。
       // 这里只传 providerId 的历史实现是「单账号时代」的遗留，多账号下必错。
-      const result = await auth.pluginUsage(binding.pluginProvider, username);
+      // ⚠️ `force` 必须透传到宿主（2027-01-01 用户定案「全部刷新 = 强制重读上游、无视缓存」）：
+      // 宿主 src/plugin-login-host.ts 的 pluginUsage 有周期缓存（TTL = external_refresh.
+      // interval_hours，默认 5h）。旧实现这里只传 (provider, username)，不带 force ⇒
+      // 用户点「全部刷新」时额度缓存(chQuotaCache/chQuotaGate)被绕过了，却仍命中
+      // 宿主的 usageCache ⇒ 面板拿回 5h 前的旧值（实证：CodeArts 上游只剩 0 分，
+      // 面板仍显示 50 分）。force=true 时宿主会 usageCache.delete 并真打一次上游。
+      const result = await auth.pluginUsage(binding.pluginProvider, username, force);
       if (!result.ok) {
         // 钩子缺失 / 超时 / 插件抛错：如实记 error，不伪造数字，也不假装成功。
         const failed = failedSnapshotOf(key, result.error ?? "插件额度读取失败");
@@ -525,15 +532,21 @@ export function createChannelsSyncDomain(
     chCatalogCache.set(`${pid}/${username}`, { fetchedAtMs: Date.now(), result: catalogResult });
     return catalogResult;
   };
-  /** 单账号额度探针(trae/workbuddy/minimax/codearts;其他渠道不支持 → null)。失败记 error,不抛。 */
-  const chQuotaFetch = async (pid: string, username: string): Promise<QuotaSnapshot | null> => {
+  /**
+   * 单账号额度探针(trae/workbuddy/minimax/codearts;其他渠道不支持 → null)。失败记 error,不抛。
+   *
+   * `force=true`：用户显式「全部刷新」/ 点刷新 —— 强制真读上游，**连插件宿主的
+   * usage 周期缓存也要绕过**（沿调用链透传给 `auth.pluginUsage(…, force)`）。
+   * 不传/`false`：自动路径，守各层自己的冷却/周期缓存。
+   */
+  const chQuotaFetch = async (pid: string, username: string, force = false): Promise<QuotaSnapshot | null> => {
     // ── 插件分支（2026-12-14，channel 试点）：绑定命中就走插件 auth.usage ──
     // ⚠️ 必须在**原生判定之前**：插件渠道的 provider id 可能是 `minimax-code`，
     // 它不在 CH_QUOTA_PROVIDERS 里，先判原生会直接 return null（due-first 拿不到
     // 到期 → 退化成数组序，正是切换后最危险的静默劣化）。
     // 未绑定 / 未注入 → pluginQuotaSnapshotOf 返回 undefined → 继续走下面原生逻辑
     // （**一行不改**，生产渠道行为逐字不变）。
-    const pluginSnap = await pluginQuotaSnapshotOf(pid, username);
+    const pluginSnap = await pluginQuotaSnapshotOf(pid, username, force);
     if (pluginSnap !== undefined) return pluginSnap;
 
     const key = credentialKey(pid, username);
@@ -677,7 +690,8 @@ export function createChannelsSyncDomain(
     }
     chQuotaGate.set(key, now);
     if (!chQuotaInflight.has(key)) {
-      const p = chQuotaFetch(pid, username).finally(() => chQuotaInflight.delete(key));
+      // 透传 force：后台触发也可能是 force=true（与 chAwaitQuota 同口径）。
+      const p = chQuotaFetch(pid, username, force).finally(() => chQuotaInflight.delete(key));
       chQuotaInflight.set(key, p);
     }
   };
@@ -696,7 +710,9 @@ export function createChannelsSyncDomain(
       return null;
     }
     chQuotaGate.set(key, now);
-    const p = chQuotaFetch(pid, username);
+    // ⚠️ force 一路传到底（2027-01-01）：不只绕过 chQuotaCache/闸门，还要绕过
+    // 插件宿主的 usage 周期缓存 —— 否则「全部刷新」仍拿到旧数。
+    const p = chQuotaFetch(pid, username, force);
     chQuotaInflight.set(key, p.finally(() => chQuotaInflight.delete(key)));
     return p;
   };
@@ -1026,13 +1042,28 @@ export function createChannelsSyncDomain(
     if (fromUpstream === 0) return "router";
     return fromUpstream === models.length ? "api" : "mixed";
   }
-  /** QuotaSnapshot → 契约 ChannelCredits(packages 已折算毫秒)。 */
+  /**
+   * QuotaSnapshot → 契约 ChannelCredits(packages 已折算毫秒)。
+   *
+   * ⚠️ `fetched_at_ms` 用**真实探测时刻**（2027-01-01 用户定案「全部刷新必须重读
+   * 上游」的展示侧同一条纪律）：以前直接回传「缓存写入时刻」`fetchedAtMs`，而
+   * 插件路径命中宿主 usage 周期缓存时，写入时刻是**这一轮读缓存的时刻**、
+   * 数据其实是 5h 前探的 ⇒ 面板显示「刚刷新过」，与数字的实际年龄不符。
+   *
+   * 优先 `snapshot.fetched_at`（探测成功时由探针写成 epoch 秒，>0 才有效），
+   * 回落 `fetchedAtMs`（失败快照/上游没给时间时仍给一个可读的时刻）。
+   * 三个调用点（渠道卡头、账号行、getQuota）都走本函数 ⇒ 口径天然一致。
+   */
   const chCreditsOf = (snapshot: QuotaSnapshot, fetchedAtMs: number): ChannelCredits => {
+    const probedAtMs =
+      typeof snapshot.fetched_at === "number" && snapshot.fetched_at > 0
+        ? snapshot.fetched_at * 1000
+        : fetchedAtMs;
     return {
       left: snapshot.remaining,
       total: snapshot.limit,
       expires_at_ms: snapshot.expires_at !== null ? snapshot.expires_at * 1000 : null,
-      fetched_at_ms: fetchedAtMs,
+      fetched_at_ms: probedAtMs,
       packages: snapshot.packs.map((p) => ({
         package_name: p.name,
         remain: p.remain ?? 0,

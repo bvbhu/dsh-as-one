@@ -247,8 +247,16 @@ export interface PanelContext {
     pluginLoginStatus(sessionId: string): Promise<PluginLoginResult>;
     /** 调 provider.models 列模型。可选账号参数（task-24）：传 secret/username 精确匹配，不传取第一条。 */
     pluginModels(providerId: string, account?: string): Promise<PluginModelsResult>;
-    /** 调 auth.usage 取额度窗口与动作按钮（L2）。可选账号参数同上。 */
-    pluginUsage(providerId: string, account?: string): Promise<PluginUsageResult>;
+    /**
+     * 调 auth.usage 取额度窗口与动作按钮（L2）。可选账号参数同上。
+     *
+     * `force`（2027-01-01 加，可选第三参）：`true` = **强制真读上游**，绕过宿主
+     * 的 usage 周期缓存（TTL = `external_refresh.interval_hours`，默认 5h）——
+     * 用户点渠道页「全部刷新」时必须无视缓存，否则面板拿回旧余额
+     * （实证：CodeArts 上游已 0 分，面板仍显示 50 分）。
+     * 不传/`false`：自动路径，守周期缓存（2026-12-24 用户定案）。
+     */
+    pluginUsage(providerId: string, account?: string, force?: boolean): Promise<PluginUsageResult>;
     /** 调 auth.action 执行额度卡上的动作（L3）。可选账号参数同上。 */
     pluginAction(
       providerId: string,

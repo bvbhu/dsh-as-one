@@ -249,8 +249,11 @@ export interface AsOneRuntime {
     pluginLoginStatus(sessionId: string): Promise<PluginLoginResult>;
     /** 可选账号参数（task-24）：传 secret/username 精确匹配，不传取第一条。 */
     pluginModels(providerId: string, account?: string): Promise<PluginModelsResult>;
-    /** 额度窗口（`auth.usage`，L2）—— 面板链路，不进推理桥。可选账号参数同上。 */
-    pluginUsage(providerId: string, account?: string): Promise<PluginUsageResult>;
+    /**
+     * 额度窗口（`auth.usage`，L2）—— 面板链路，不进推理桥。可选账号参数同上。
+     * `force`（可选第三参，2027-01-01）：`true` 强制真读上游、绕过宿主 usage 周期缓存。
+     */
+    pluginUsage(providerId: string, account?: string, force?: boolean): Promise<PluginUsageResult>;
     /** 动作按钮（`auth.action`，L3）。可选账号参数同上。 */
     pluginAction(providerId: string, actionId: string, account?: string): Promise<PluginActionResult>;
     /** 账号清单（task-24）：列该 provider 全部凭据行 + 状态，死号不再隐身。 */
@@ -1513,8 +1516,12 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
       // 可选账号参数（task-24，2026-12-14）：面板可指定用哪条凭据（secret 或
       // username）—— 首条死号不再堵死整条渠道。不传维持 rows[0] 旧口径。
       pluginModels: (providerId, account) => pluginLoginHost.pluginModels(providerId, account),
-      /** 额度窗口（L2）：面板链路，走插件的 auth.usage 钩子。可选账号参数同上。 */
-      pluginUsage: (providerId, account) => pluginLoginHost.pluginUsage(providerId, account),
+      /**
+       * 额度窗口（L2）：面板链路，走插件的 auth.usage 钩子。可选账号参数同上。
+       * `force`（2027-01-01）：透传给宿主 —— true 时绕过宿主 usage 周期缓存真探上游。
+       */
+      pluginUsage: (providerId, account, force) =>
+        pluginLoginHost.pluginUsage(providerId, account, force),
       /** 动作按钮（L3）：走插件的 auth.action 钩子，只回 message。可选账号参数同上。 */
       pluginAction: (providerId, actionId, account) =>
         pluginLoginHost.pluginAction(providerId, actionId, account),

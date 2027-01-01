@@ -1640,7 +1640,10 @@ export function dispatchPanel(panel: Panel, method: string, args: unknown[]): Pr
     }
     case "pluginUsage": {
       const acct = a[1] === undefined || a[1] === null ? "" : String(a[1]);
-      return panel.pluginUsage(String(a[0] ?? ""), acct === "" ? undefined : acct);
+      // 第三参 = force（2027-01-01，可选，向后兼容）：「全部刷新」传 true 时
+      // 宿主绕过 usage 周期缓存真读上游；空/undefined 一律按 false 处理（守缓存）。
+      const force = a[2] === true || a[2] === "true" || a[2] === 1 || a[2] === "1";
+      return panel.pluginUsage(String(a[0] ?? ""), acct === "" ? undefined : acct, force);
     }
     case "pluginAction": {
       const acct = a[2] === undefined || a[2] === null ? "" : String(a[2]);
