@@ -325,6 +325,20 @@ export default function ChannelPage({ provider }: ChannelPageProps): React.JSX.E
     await load();
   }
 
+  /**
+   * 删除账号(2027-01-01 用户需求「建议在面板上添加删除按钮」)。
+   *
+   * 后端删凭据行并清掉该账号的派生状态(端点冷却/额度与签到缓存/
+   * `account.enabled` 覆盖;插件渠道另清插件侧账号缓存)。成功后 `load()`
+   * 重读账号列表 —— 账号行必须立刻消失,否则界面在撒谎。
+   * 失败抛错 → AccountRows 把消息摆在该行的 warn-line。
+   */
+  async function removeAccount(username: string): Promise<void> {
+    const r = await rendererApi.removeChannelAccount(provider, username);
+    if (!r.ok) throw new Error(r.message ?? "删除失败");
+    await load();
+  }
+
   /** 插件额度区的错误/失效原因(null = 没有要显示的原因)。 */
   const usageError = React.useMemo(
     () => (pluginUsage ? usageErrorText(pluginUsage) : null),
@@ -513,6 +527,8 @@ export default function ChannelPage({ provider }: ChannelPageProps): React.JSX.E
         accounts={accountRows.map((row) => ({
           ...row,
           onRename: (next: string) => renameAccount(row.id, next),
+          // 删除(2027-01-01):row.id 即 username(后端 label 恒为 username)。
+          onRemove: () => removeAccount(row.id),
         }))}
         emptyText={signedIn ? "暂无账号" : "未接入账号"}
         footer={

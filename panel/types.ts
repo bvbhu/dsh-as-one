@@ -1805,6 +1805,14 @@ export interface RendererApi {
    * 拒绝换行/控制字符。`label`/username 一律不动 —— 签到、额度缓存、调度全按 username。
    */
   renameChannelAccount(provider: string, username: string, displayName: string): Promise<ApiResult>;
+  /**
+   * 删除渠道账号（2027-01-01 用户需求「建议在面板上添加删除按钮」）。
+   *
+   * 删凭据行 + 清该账号全部派生状态（端点冷却 / 密钥在场 / 额度与签到缓存 /
+   * `account.enabled` 覆盖；sensenova 另外重灌连接器账号池）+ 调度失效与
+   * registry 重投影。账号不存在 → `ok:false`。模型行与聚合模型成员不动。
+   */
+  removeChannelAccount(provider: string, username: string): Promise<ApiResult>;
   checkinStatus(provider: string, index?: number): Promise<ChannelCheckin>;
   checkinClaim(provider: string, confirm: boolean, index?: number): Promise<ApiResult>;
   /** 全部渠道签到总览(总览页「每日签到」卡)。 */

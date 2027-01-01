@@ -65,6 +65,9 @@ export const PANEL_METHODS = [
   // 渠道账号重命名（2026-12-29 用户需求）：显示名写 raw_json.display_name；
   // 面板方法集合新增 1 个（已向用户说明的最小方案）。
   "renameChannelAccount",
+  // 删除渠道账号（2027-01-01 用户需求「建议在面板上添加删除按钮」）：
+  // 通用删除口（WorkBuddy/Trae/…/SenseNova 共用）；旧的 sensenovaRemoveAccount 保留不动。
+  "removeChannelAccount",
   "checkinStatus",
   "checkinClaim",
   "checkinOverview",
@@ -159,6 +162,8 @@ const LEGACY_ARGS: Record<string, (body: Record<string, unknown>) => unknown[]> 
     String(b.username ?? ""),
     String(b.displayName ?? b.display_name ?? ""),
   ],
+  // 删除渠道账号：新客户端发 args 数组；旧对象式 body 兜底（b.provider / b.username）。
+  removeChannelAccount: (b) => [String(b.provider ?? ""), String(b.username ?? "")],
   syncChannel: (b) => [String(b.provider ?? ""), Boolean(b.force)],
   syncChannelQuota: (b) => [String(b.provider ?? ""), Boolean(b.force)],
   syncChannelCatalog: (b) => [String(b.provider ?? ""), Boolean(b.force)],

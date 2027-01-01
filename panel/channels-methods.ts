@@ -48,6 +48,8 @@ import { discoverTraeAccounts } from "@as-one/core/src/connectors/discover.js";
 import { WorkbuddyAtRestError, discoverWorkbuddyDesktopAccounts } from "@as-one/core/src/connectors/workbuddy-at-rest.js";
 import { AstudioAtRestError, discoverAstudioDesktopAccounts } from "@as-one/core/src/connectors/astudio-at-rest.js";
 import { credentialKey } from "@as-one/core/src/config/credentials.js";
+import type { CredentialVault } from "@as-one/core/src/config/credentials.js";
+import { providerDisplayName } from "@as-one/core/src/config/provider-labels.js";
 import type { Credential } from "@as-one/core/src/config/types.js";
 import { wallNow } from "@as-one/core/src/scheduler/engine.js";
 import { defaultConcurrencyOf } from "@as-one/core/src/config/concurrency-defaults.js";
@@ -348,6 +350,22 @@ export interface ChannelsMethodsDeps {
   safeExists: (p: string) => boolean;
   /** 推理偏好序列化。 */
   serializeReasoningEfforts: (efforts: readonly string[] | null | undefined) => string | null;
+  /**
+   * 凭据变更后失效该账号的额度缓存 / 冷却闸门 / 单飞（2026-12-19 登录成功
+   * 通知的落点，实现与 `chQuotaGate`/`chQuotaInflight` 都在 `panel/channels.ts`）。
+   *
+   * 为什么经 deps 注入而不是直接 import：`channels.ts` 已经 import 本文件
+   * （它在本文件里装配 methods），反向 import 会成环。删除账号与登录一样
+   * 改了凭据 —— 派生缓存必须跟着失效，否则页面/调度仍读旧快照。
+   */
+  invalidateQuotaCacheOf: (provider: string, username: string) => void;
+  /**
+   * 用库里 sensenova 凭据重灌连接器账号池（`panel/panel.ts` 的 `PanelDeps` 注入）。
+   *
+   * 只有删 sensenova 账号时才需要（池是连接器内的进程级第二层投影，不重灌
+   * 就是「库里已删、调度还在选这个号」的 ghost）。缺省（纯单测夹具）跳过。
+   */
+  syncSensenovaPool?: (vault: CredentialVault) => Promise<void>;
 }
 
 export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDeps) {
@@ -381,6 +399,8 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
     refreshRowBase,
     safeExists,
     serializeReasoningEfforts,
+    invalidateQuotaCacheOf,
+    syncSensenovaPool,
   } = deps;
 
   /**
@@ -1548,6 +1568,84 @@ export function createChannelsMethods(ctx: PanelContext, deps: ChannelsMethodsDe
           ? `已清除 ${pid}/${user} 的手动显示名`
           : `已重命名 ${pid}/${user} → ${name}`,
         ...(updated ? { account: updated } : {}),
+      };
+    },
+    /**
+     * 删除渠道账号（2027-01-01 用户需求「建议在面板上添加删除按钮」）。
+     *
+     * 凭据行是账号的**唯一真源** —— `vault.remove` 之后，所有以「账号」为键的
+     * 派生状态都必须一起清，否则会留下「库里已删、面板/网关/调度还在用」的
+     * 幽灵账号（task-23 修过的 ghost 行就是这一类）：
+     *
+     * - 端点冷却（`ctx.health`）：该账号每个真实模型一条，id 形如
+     *   `workbuddy/hy4.1-flash@workbuddy/1118` → 后缀匹配清干净；
+     * - 密钥在场表（`secretPresence`，同步读数用，不删就仍报「有密钥」）；
+     * - 额度缓存 / 冷却闸门 / 单飞（`invalidateQuotaCacheOf`）+ 签到缓存
+     *   （否则当天签到卡还挂着这个号）；
+     * - sensenova 的**连接器账号池**（进程级第二层投影，必须重灌）；
+     * - `account.enabled` 覆盖：`LiveAccountOverlay.delete` 连库一起删，这里再
+     *   显式删一次 setting 行 —— 兼容 ctx.accountOverlay 是纯 Map 的测试替身；
+     * - 最后 `scheduler.invalidate()` + `syncRegistry()`，下一次选路/面板读数
+     *   就是删后的事实。
+     *
+     * ⚠️ 不删 `real_model` 行、不动聚合模型成员：模型是**渠道级**的，删账号
+     * 只是少一个端点（端点 = 真实模型 × 凭据行），模型本身还能被其它账号用，
+     * 重登同一个号也不该把模型配置重配一遍。
+     *
+     * 账号不存在时如实回 `ok:false`（不假装删成功），也不动任何派生状态。
+     */
+    async removeChannelAccount(provider: string, username: string): Promise<ApiResult> {
+      const pid = String(provider ?? "").trim();
+      const user = String(username ?? "").trim();
+      if (!pid || !user) {
+        return { ok: false, removed: false, message: "provider 与 username 都不能为空" };
+      }
+      const existing = await ctx.vault.get(pid, user);
+      if (existing === null) {
+        return { ok: false, removed: false, message: `账号不存在:${pid}/${user}` };
+      }
+      const removed = await ctx.vault.remove(pid, user);
+      if (!removed) {
+        // vault 说没删掉（并发已删 / 后端只读）：派生状态一律不动，避免半清。
+        return { ok: false, removed: false, message: `账号删除失败:${pid}/${user}` };
+      }
+      // 清该账号所有模型的端点冷却。健康账本是内存态，清失败不该把「凭据已删」
+      // 报成整体失败（下一步重读账号列表就会说明结果）。
+      let clearedCooldowns = 0;
+      try {
+        clearedCooldowns = ctx.health?.clearWhere((id) => id.endsWith(`@${pid}/${user}`)) ?? 0;
+      } catch {
+        /* 冷却清不掉只是多等一会儿，不影响账号已删 */
+      }
+      ctx.secretPresence?.delete(`${pid}/${user}`);
+      // 类型上这个 dep 是必填(生产装配一定给),但纯单测夹具可能只填一部分 ——
+      // 缺了不能把「凭据已删」报成整体失败。
+      if (typeof invalidateQuotaCacheOf === "function") invalidateQuotaCacheOf(pid, user);
+      invalidateCheckinCache(pid);
+      if (pid === "sensenova" && syncSensenovaPool) await syncSensenovaPool(ctx.vault);
+      try {
+        // LiveAccountOverlay.delete 连 setting 行一起删；再显式删一次是为了
+        // 纯 Map 替身（单测）也能把库里的键清掉。
+        ctx.accountOverlay?.delete(`${pid}/${user}`);
+        ctx.db?.setting?.delete(`account.enabled.${pid}/${user}`);
+      } catch {
+        /* 覆盖键清不掉不影响凭据已删（最坏是留一行指向已删账号的历史键） */
+      }
+      try {
+        ctx.scheduler?.invalidate();
+        ctx.syncRegistry?.();
+      } catch {
+        /* 索引刷新失败不影响凭据已删（下一次读数自会纠正） */
+      }
+      const count = (await ctx.vault.list(pid)).length;
+      return {
+        ok: true,
+        removed: true,
+        provider: pid,
+        username: user,
+        count,
+        cleared_cooldowns: clearedCooldowns,
+        message: `已删除 ${providerDisplayName(pid)}/${user};该渠道剩余 ${count} 个账号`,
       };
     },
     async checkinStatus(_provider: string, _index?: number): Promise<ChannelCheckin> {

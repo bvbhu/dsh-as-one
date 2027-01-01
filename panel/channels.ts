@@ -73,6 +73,7 @@ import {
   displayNameOf,
   manualDisplayNameOf,
 } from "@as-one/core/src/config/credentials.js";
+import type { CredentialVault } from "@as-one/core/src/config/credentials.js";
 import type { Credential } from "@as-one/core/src/config/types.js";
 import { parseModelEntries } from "@as-one/core/src/gateway/model-catalog.js";
 import { wallNow } from "@as-one/core/src/scheduler/engine.js";
@@ -124,6 +125,14 @@ export interface ChannelsDomainDeps {
   modelViewOf: (provider: string, model: string) => ModelView | undefined;
   /** 从所有聚合模型 members 里摘掉某个真实模型,返回摘掉的条数。 */
   stripMemberFromLogicalModels: (targetRealModelId: string) => number;
+  /**
+   * 用库里 sensenova 凭据重灌连接器账号池（`panel/panel.ts` 的 PanelDeps）。
+   *
+   * 只有 `removeChannelAccount("sensenova", …)` 会用到：池是连接器里的进程级
+   * 投影，删了凭据不重灌就是「库里已删、调度还在选」。可选 —— 纯单测夹具与
+   * Electron 侧的装配不必都提供。
+   */
+  syncSensenovaPool?: (vault: CredentialVault) => Promise<void>;
 }
 
 /** 领域产物:17 个面板方法 + 被别的域引用的闭包/共享缓存。 */
@@ -188,6 +197,14 @@ export interface ChannelsDomain {
      * 空串清除手动名;username/label 不动。
      */
     renameChannelAccount(provider: string, username: string, displayName: string): Promise<ApiResult>;
+    /**
+     * 删除渠道账号(2027-01-01 用户需求「建议在面板上添加删除按钮」)。
+     *
+     * 删凭据行 + 清该账号全部派生状态(端点冷却 / 密钥在场 / 额度与签到缓存 /
+     * sensenova 池 / account.enabled 覆盖)+ 调度失效与 registry 重投影。
+     * 通用方法:`sensenovaRemoveAccount` 是历史专用口,保留不动。
+     */
+    removeChannelAccount(provider: string, username: string): Promise<ApiResult>;
     /**
      * 单渠道签到状态。
      *
@@ -1516,6 +1533,11 @@ export function createChannelsDomain(
       refreshRowBase,
       safeExists,
       serializeReasoningEfforts,
+      // 删账号(removeChannelAccount)要清这个账号的额度缓存/冷却闸门:
+      // 那三个 Map 住在本文件,本文件又 import 了 methods —— 只能正向注入。
+      invalidateQuotaCacheOf,
+      // sensenova 删账号必须重灌连接器账号池;其余渠道用不到。
+      syncSensenovaPool: deps.syncSensenovaPool,
     }),
     autoRefreshTick,
   };

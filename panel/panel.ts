@@ -300,6 +300,8 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     realModelMap,
     modelViewOf,
     stripMemberFromLogicalModels,
+    // 删 sensenova 账号要重灌连接器账号池(池是进程级投影,不重灌留 ghost 号)。
+    syncSensenovaPool: deps.syncSensenovaPool,
   });
 
   // 自动刷新 tick（用户 2026-12-02 定案：refresh 应该自动进行）：每 10 分钟扫一遍
@@ -1436,6 +1438,9 @@ export function dispatchPanel(panel: Panel, method: string, args: unknown[]): Pr
         String(a[1] ?? ""),
         String(a[2] ?? ""),
       );
+    // 删除渠道账号（2027-01-01 用户需求：账号行右侧「删除」按钮）。
+    case "removeChannelAccount":
+      return panel.removeChannelAccount(String(a[0] ?? ""), String(a[1] ?? ""));
     case "checkinStatus":
       // 第二参可选:给了就查那一个账号(逐账号概览用),没给走代表账号。
       return panel.checkinStatus(

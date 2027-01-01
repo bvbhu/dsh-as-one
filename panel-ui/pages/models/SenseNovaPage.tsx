@@ -292,6 +292,21 @@ export default function SenseNovaPage(): React.JSX.Element {
   }, [accounts]);
 
   /**
+   * 删除 sensenova 账号(2027-01-01 用户需求「建议在面板上添加删除按钮」)。
+   *
+   * 走**通用**删除口 `removeChannelAccount` —— 后端删凭据行后会自动重灌
+   * sensenova 连接器账号池并清掉该账号的额度/签到缓存;旧的
+   * `sensenovaRemoveAccount` RPC 保留不动(外部脚本可能还在用)。
+   * 成功后 `load()` 重读状态 —— 账号行必须立刻消失。
+   * 失败抛错 → AccountRows 把消息摆在该行的 warn-line。
+   */
+  async function removeAccount(username: string): Promise<void> {
+    const r = await rendererApi.removeChannelAccount("sensenova", username);
+    if (!r.ok) throw new Error(r.message ?? "删除失败");
+    await load();
+  }
+
+  /**
    * 「刷新模型列表」:**只拉上游模型目录**(2026-11-08 用户定案)。
    *
    * ⚠️ 以前这里「刷新」一次干两件事:拉目录 + 重拉积分池 —— 于是「只想更新
@@ -459,7 +474,14 @@ export default function SenseNovaPage(): React.JSX.Element {
 
       {/* 第一段:账号状态 —— 一个账号一个框(框内左用户名 / 右各池 5h 剩余 + 重置时刻)。
           刷新按钮在子标题行右端(2026-10-30 第二轮定案),页面内不再摆刷新条。 */}
-      <AccountRows accounts={accountRows} emptyText="暂无账号" />
+      <AccountRows
+        // 删除(2027-01-01):sensenova 也接通用删除口,row.id 即 username。
+        accounts={accountRows.map((row) => ({
+          ...row,
+          onRemove: () => removeAccount(row.id),
+        }))}
+        emptyText="暂无账号"
+      />
 
       {/* 第三段:模型目录。勾选 = 登记(取消勾选 = 删除该行);是否列入 /v1/models 在部署页。
           ⚠️ 2026-10-31:保存按钮删掉了(用户定案「能实时保存则删除所有页面的保存按钮」),

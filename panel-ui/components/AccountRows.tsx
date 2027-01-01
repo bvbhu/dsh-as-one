@@ -48,6 +48,14 @@ export interface AccountRow {
    * 入参是 trim 后的新显示名;空串 = 清除手动名。保存成功后由调用方重读账号列表。
    */
   onRename?: (next: string) => Promise<void> | void;
+  /**
+   * 删除该账号（2027-01-01 用户需求「建议在面板上添加删除按钮」）。
+   *
+   * 给了这一行才有「删除」入口;不给的行**逐字不变**。
+   * 入参无参 —— 账号身份由调用方在闭包里带着(row.id 即 username)。
+   * 失败时抛错,本组件把消息摆到该行的 warn-line(与改名失败同一位置)。
+   */
+  onRemove?: () => Promise<void> | void;
 }
 
 export interface AccountRowsProps {
@@ -71,6 +79,8 @@ function AccountCard({
   const [value, setValue] = React.useState(a.label);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  /** 删除中(等后端回执):期间禁用该行的删除按钮。 */
+  const [removing, setRemoving] = React.useState(false);
   const rights = a.right == null ? [] : Array.isArray(a.right) ? a.right : [a.right];
 
   /** 保存:trim 后与原名相同 = 没改,直接收起名(不打后端)。 */
@@ -90,6 +100,31 @@ function AccountCard({
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
+    }
+  }
+
+  /**
+   * 删除:二次确认后才真删。
+   *
+   * ⚠️ 确认文案必须说清**不可恢复**(凭据被移除,要重新登录)—— 用户 2027-01-01
+   * 是在渠道页账号行上点的「删除」,这是会清凭据的动作。
+   * 确认框里用「显示名 ?? 账号名」,免得用户看到的是一串看不懂的 username。
+   */
+  async function remove(): Promise<void> {
+    if (!a.onRemove || removing) return;
+    const name = a.label;
+    const ok = window.confirm(
+      `删除账号「${name}」？凭据会被移除，需要重新登录，不可恢复。`,
+    );
+    if (!ok) return;
+    setRemoving(true);
+    setError(null);
+    try {
+      await a.onRemove();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRemoving(false);
     }
   }
 
@@ -139,6 +174,19 @@ function AccountCard({
               改名
             </button>
           ) : null}
+          {/* 删除（2027-01-01 用户需求）。行内改名态不摆 —— 一次只做一件事,
+              也避免输入框旁边挂个红按钮误点。 */}
+          {a.onRemove && !editing ? (
+            <button
+              type="button"
+              className="acct-remove-btn"
+              title="删除该账号（凭据会被移除，需要重新登录，不可恢复）"
+              disabled={removing}
+              onClick={() => void remove()}
+            >
+              {removing ? "删除中…" : "删除"}
+            </button>
+          ) : null}
         </div>
         <div className="acct-row-right">
           {rights.map((r, i) => (
@@ -178,7 +226,7 @@ function AccountCard({
           ) : null}
         </div>
       </div>
-      {a.onRename && error ? (
+      {(a.onRename || a.onRemove) && error ? (
         <p className="chan-hint warn-line" role="alert">
           {error}
         </p>

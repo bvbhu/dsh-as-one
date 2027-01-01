@@ -4065,6 +4065,23 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   cursor: pointer;
 }
 .acct-rename-btn:hover { background: var(--surface-deep); }
+/* 删除账号(2027-01-01 用户需求「建议在面板上添加删除按钮」):与「改名」同款小号
+   按钮,但用危险色 —— 这是会清凭据的动作,点之前有二次确认框。 */
+.acct-remove-btn {
+  flex: none;
+  font-size: 12px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bad);
+  cursor: pointer;
+}
+.acct-remove-btn:hover:not(:disabled) {
+  background: var(--surface-deep);
+  border-color: var(--bad);
+}
+.acct-remove-btn:disabled { opacity: 0.6; cursor: default; }
 .acct-rename-input {
   font-size: 15px;
   font-weight: 700;

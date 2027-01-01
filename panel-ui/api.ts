@@ -433,6 +433,17 @@ export function createPanelApi(): PanelRendererApi {
     async renameChannelAccount(provider: string, username: string, displayName: string) {
       return call<ApiResult>("renameChannelAccount", provider, username, displayName);
     },
+    /**
+     * 删除渠道账号（2027-01-01 用户需求「建议在面板上添加删除按钮」）。
+     *
+     * 通用口：WorkBuddy / Trae / MiniMax / CodeArts / SenseNova 等渠道的账号行
+     * 「删除」按钮都走它。后端删凭据行并清掉该账号的派生状态（端点冷却 /
+     * 额度与签到缓存 / `account.enabled` 覆盖；sensenova 另外重灌账号池）。
+     * 账号不存在 → 返回 `ok:false` + message。
+     */
+    async removeChannelAccount(provider: string, username: string) {
+      return call<ApiResult>("removeChannelAccount", provider, username);
+    },
     async checkinStatus(provider: string) {
       return call<ChannelCheckin>("checkinStatus", provider);
     },
