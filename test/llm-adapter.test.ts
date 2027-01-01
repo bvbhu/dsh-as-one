@@ -1341,6 +1341,42 @@ describe("AsOneLlmAdapter", () => {
     });
   });
 
+  it("WorkBuddy-AI 形状:记账 prompt 同时包含 cacheRead 与 cacheWrite，不再显示 100% 命中", async () => {
+    const captured: Captured = {};
+    const adapter = new AsOneLlmAdapter(
+      fakeRuntime(
+        [
+          chunk(
+            { content: "ok" },
+            "stop",
+            {
+              prompt_tokens: 465766,
+              completion_tokens: 137,
+              total_tokens: 465903,
+              // WorkBuddy 实测形状：hit=464896、miss=870、read 顶层 0。
+              prompt_cache_hit_tokens: 464896,
+              prompt_cache_miss_tokens: 870,
+              cache_read_input_tokens: 0,
+              prompt_tokens_details: { cached_tokens: 464896 },
+            },
+          ),
+        ],
+        captured,
+      ),
+    );
+    for await (const _c of adapter.stream(emptyOptions)) {
+      /* drain */
+    }
+    expect(captured.done?.usage).toEqual({
+      prompt_tokens: 465766, // input 0 + read 464896 + write 870
+      cached_tokens: 464896,
+      completion_tokens: 137,
+    });
+    const rate = 464896 / 465766;
+    expect(rate).toBeLessThan(1);
+    expect(rate).toBeGreaterThan(0.99);
+  });
+
   it("失败路径也记账,且 error_kind 由宿主码反推", async () => {
     const captured: Captured = {};
     const rt = {

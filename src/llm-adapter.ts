@@ -1973,15 +1973,20 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
         request_id: ok ? null : upstreamRequestId(failure),
         latency_ms: Math.round(Date.now() - t0),
         ttft_ms: firstChunkMs === undefined ? null : Math.round(firstChunkMs),
-        usage: usage
-          ? {
-              // ⚠️ 面板/日志的 `prompt_tokens` 是 OpenAI 口径(**含**缓存),
-              // 而宿主 usage 的 `inputTokens` 是未缓存量 —— 这里必须加回来,
-              // 否则网关自己的统计会把 cached 记成「大于 prompt」。
-              prompt_tokens: usage.inputTokens + (usage.cacheReadTokens ?? 0),
-              cached_tokens: usage.cacheReadTokens ?? 0,
-              completion_tokens: usage.outputTokens,
-            }
+            usage: usage
+              ? {
+                // ⚠️ 面板/日志的 `prompt_tokens` 是 OpenAI 口径(**含**缓存),
+                // 而宿主 usage 的 `inputTokens` 是未缓存量 —— 这里必须把缓存读
+                // **和缓存写**都加回来,否则 prompt 被少算。2027-01-02 实证:
+                // WorkBuddy-AI 把大部分输入记在 cacheRead、少量新输入记在
+                // cacheWrite(prompt_cache_miss_tokens)、inputTokens=0;旧实现漏加
+                // cacheWrite ⇒ prompt==cached ⇒ 用量页显示 100% 命中率(实际
+                // 464896/(464896+870)=99.81%)。
+                prompt_tokens:
+                  usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0),
+                cached_tokens: usage.cacheReadTokens ?? 0,
+                completion_tokens: usage.outputTokens,
+              }
           : null,
         session_id: typeof request?.extra?.session_id === "string" ? request.extra.session_id : null,
         prompt_cache_key: request?.prompt_cache_key ?? null,

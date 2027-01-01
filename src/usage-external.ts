@@ -145,8 +145,8 @@ export function routeOf(value: RouteLike | null | undefined): { provider: string
  *
  * `prompt` = 未缓存输入 + 缓存读 + 缓存写:与网关侧 `prompt_tokens` 一样**含** cached,
  * 这样 `tokens = prompt + completion` 与 `stats_daily` 是同一个算式。
- * (网关自己的 `record()` 只加 cacheRead —— OpenAI 系缓存写恒为 0,所以两边一致;
- * 直连的 Anthropic 系会有 cacheWrite,必须算进 prompt,否则总量偏小。)
+ * (网关适配器 `record()` 现在也把 cacheWrite 算进 prompt(2027-01-02 修):
+ * WorkBuddy-AI 会把新输入记成 cacheWrite,漏算会让 prompt==cached 显示 100%。)
  */
 export function tokensOf(usage: UsageLike | null | undefined): {
 	prompt: number;
