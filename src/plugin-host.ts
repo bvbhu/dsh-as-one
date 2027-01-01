@@ -25,8 +25,10 @@
  * 默认 `runtime: "auto"` 先试 Node，失败再退 Bun；加载失败只 warn，不阻塞其它 provider。
  */
 
-import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { AsOneDatabase } from "@as-one/core/src/db/database.js";
 import {
@@ -526,6 +528,63 @@ async function withProxyFetchOptions(
   if (proxyFetch === undefined) return { ...base, ...injected };
   return { ...base, fetch: proxyFetch, ...injected };
 }
+/**
+ * 插件目录副本（2027-01-01 修，trae 0.2.93→0.2.124 事故的根因）。
+ *
+ * Node ESM 按**模块 URL**缓存。`loadOne` 只给入口 URL 加了 `?t=<bust>`；入口里
+ * `import "./vendor-patched/index.mjs"` 这类**相对静态 import** 解析出的 URL
+ * 不带 query，同一路径的旧模块仍在缓存里 ⇒ 磁盘已换成 0.2.124，reload 之后
+ * `adapter.mjs` 是新的、它 import 的 `vendor-patched/index.mjs` 却还是旧的 0.2.93
+ * （实测：直连新进程 200，DSH 进程里仍报旧版 4011 文案）。
+ *
+ * 做法：入口所在目录有自己的 package.json 时，把整个插件目录复制到系统临时目录
+ * `<tmp>/as-one-plugin-stage/<root 哈希>/<bust>/`（跳过 node_modules/.git/
+ * `.as-one-runtime`，root 有 node_modules 时在副本里做目录联接指回原处），
+ * 从副本 import —— 入口及所有相对 import 的绝对路径都是全新的，必然重新求值。
+ * ⚠️ 副本必须放到 root 之外：Node `cpSync` 禁止把目录复制进自己的子目录
+ *（2027-01-01 首版放 root/.as-one-runtime 直接抛 ERR_FS_CP_EINVAL，退回旧行为）。
+ * 单文件插件（入口目录无 package.json）返回 null，调用方沿用旧的 `?t=` 方式。
+ */
+function stagePluginEntry(entry: string, bust: string): string | null {
+  const root = dirname(entry);
+  if (!existsSync(join(root, "package.json"))) return null;
+  const stageBase = join(
+    tmpdir(),
+    "as-one-plugin-stage",
+    createHash("sha1").update(root).digest("hex").slice(0, 12),
+  );
+  const stageDir = join(stageBase, bust);
+  try {
+    mkdirSync(stageBase, { recursive: true });
+    // 只留本轮副本（stageBase 是我们自己的命名空间，不会碰插件原文件）。
+    for (const name of readdirSync(stageBase)) {
+      if (name !== bust) rmSync(join(stageBase, name), { recursive: true, force: true });
+    }
+    cpSync(root, stageDir, {
+      recursive: true,
+      filter: (src) => {
+        const first = relative(root, src).split(sep)[0] ?? "";
+        return first !== "node_modules" && first !== ".git" && first !== ".as-one-runtime";
+      },
+    });
+    // bare import（如 import "zod"）在副本里向上找不到 root/node_modules；
+    // 用目录联接把它挂回副本（Windows junction / 其它平台 dir symlink）。
+    const rootModules = join(root, "node_modules");
+    if (existsSync(rootModules)) {
+      symlinkSync(rootModules, join(stageDir, "node_modules"), process.platform === "win32" ? "junction" : "dir");
+    }
+    return join(stageDir, relative(root, entry));
+  } catch (err) {
+    console.warn(`[as-one] 插件副本准备失败，退回入口 cache-bust: ${root}`, err);
+    try {
+      rmSync(stageDir, { recursive: true, force: true });
+    } catch {
+      /* 清理失败不影响加载 */
+    }
+    return null;
+  }
+}
+
 async function loadOne(
   config: PluginProviderConfig,
   baseDir: string,
@@ -558,7 +617,10 @@ async function loadOne(
   if (runtime !== "bun") {
     try {
       // 动态 import 外部插件：esbuild bundle 不会把它打进 lib（非字面量 specifier）。
-      const url = pathToFileURL(entry).href + (cacheBust ? `?t=${cacheBust}` : "");
+      // ⚠️ 入口带 cache-bust 不够：入口的相对 import 不带 query，仍命中旧模块缓存
+      // （2027-01-01 trae 插件升级事故）。有自己 package.json 的插件目录走全新副本。
+      const loadEntry = cacheBust ? stagePluginEntry(entry, cacheBust) ?? entry : entry;
+      const url = pathToFileURL(loadEntry).href + (cacheBust ? `?t=${cacheBust}` : "");
       const mod = (await import(/* @vite-ignore */ url)) as unknown;
       // OpenCode/magpie 插件工厂第二参就是 plugins.json 里的 options；as-one 用
       // plugin.providers.<id>.options 承载，纯配置即可驱动大多数 provider 插件。

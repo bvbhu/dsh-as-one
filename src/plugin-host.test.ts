@@ -685,3 +685,42 @@ describe("magpie client 注入（2026-12-26，trae 续期落库）", () => {
     host.close();
   });
 });
+
+describe("插件热重载：嵌套相对 import 也必须刷新（2027-01-01 trae 0.2.93→0.2.124 事故）", () => {
+  it("改入口 import 的 ./inner.mjs 后 reload 拿到新值（不能被 Node 模块缓存挡住）", async () => {
+    const root = join(dir, "nested-plugin");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ name: "nested-plugin", type: "module", main: "entry.mjs" }),
+      "utf8",
+    );
+    writeFileSync(join(root, "inner.mjs"), `export const VERSION = "v1";\n`, "utf8");
+    writeFileSync(
+      join(root, "entry.mjs"),
+      [
+        `import { VERSION } from "./inner.mjs";`,
+        `export default async () => ({`,
+        `  auth: { loader: async () => ({ baseURL: "http://127.0.0.1:9/v1", headers: { "x-plugin-version": VERSION } }) },`,
+        `});`,
+      ].join("\n"),
+      "utf8",
+    );
+    setConfig({ nested: { spec: root, runtime: "node" } });
+    type Loader = (
+      getAuth: () => Promise<Record<string, unknown>>,
+    ) => Promise<{ headers?: Record<string, string> } | null | undefined>;
+    const versionOf = async (host: Awaited<ReturnType<typeof createPluginHost>>): Promise<string | undefined> => {
+      const auth = host.hooksOf("nested")?.auth as { loader?: Loader } | undefined;
+      const loaded = await auth?.loader?.(async () => ({ type: "api", key: "dummy" }));
+      return loaded?.headers?.["x-plugin-version"];
+    };
+    const host = await createPluginHost(db, { baseDir: dir });
+    expect(await versionOf(host)).toBe("v1");
+    // 原地覆盖嵌套模块（与真实升级插件目录一致）→ reload 必须重新求值。
+    writeFileSync(join(root, "inner.mjs"), `export const VERSION = "v2";\n`, "utf8");
+    await host.reload();
+    expect(await versionOf(host)).toBe("v2");
+    host.close();
+  });
+});
