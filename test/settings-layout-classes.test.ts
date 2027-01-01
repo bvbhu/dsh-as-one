@@ -1255,7 +1255,9 @@ describe("设置页长标签卡片布局类", () => {
     expect(panelTs).toContain('p.protocol === "systemone"');
     // 调用策略下拉 + 两段式档链组件（无供应商/模型选择器）。
     expect(panelTs).toContain('specOf("browser.decision.strategy")');
-    expect(panelTs).toContain('specOf("browser.decision.chain")');
+    // 档链是 hidden 字段：specOf() 只查非 hidden，必须直接读 specs，否则整张卡 return null。
+    expect(panelTs).toContain('data?.specs.find((s) => s.key === "browser.decision.chain")');
+    expect(panelTs).not.toContain('specOf("browser.decision.chain")');
     expect(panelTs).toContain("<DecisionModelChain");
     expect(panelTs).toContain("onChangeChain=");
     expect(panelTs).not.toContain("systemOneProviderOptions");

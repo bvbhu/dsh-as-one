@@ -2707,7 +2707,9 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    */
   function browserDecisionCard(): React.JSX.Element | null {
     const strategySpec = specOf("browser.decision.strategy");
-    const chainSpec = specOf("browser.decision.chain");
+    // 档链是 hidden 设置项（不交给通用 field 渲染），`specOf()` 会过滤 hidden →
+    // 必须直接从 specs 里按 key 取，否则整张决策模型卡提前 return null（页面消失）。
+    const chainSpec = data?.specs.find((s) => s.key === "browser.decision.chain");
     if (!strategySpec || !chainSpec) return null;
     const allModels: DecisionModelItem[] = [];
     const seen = new Set<string>();
