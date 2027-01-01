@@ -37,6 +37,14 @@ export const DECISION_PRESETS = {
 } as const;
 
 export type DecisionPreset = keyof typeof DECISION_PRESETS;
+/**
+ * 决策调用策略（2027-01-01 用户定案：决策模型不作为聚合模型，设置页单独指定「调用策略」）：
+ * - ordered：按 provider 的模型 ID 顺序（主备 failover，默认）；
+ * - round-robin：每次 ask 把起始模型轮换一位；
+ * - random：每次 ask 随机打乱来源顺序。
+ */
+export const DECISION_STRATEGIES = ["ordered", "round-robin", "random"] as const;
+export type DecisionStrategy = (typeof DECISION_STRATEGIES)[number];
 export type ObservationMode = "text" | "text+image";
 export type ScreenshotMode = "final" | "every" | "none";
 
@@ -47,7 +55,7 @@ export const BROWSER_SETTING_KEYS = {
   decisionPreset: "browser.decision.preset",
   decisionEndpoint: "browser.decision.endpoint",
   decisionModel: "browser.decision.model",
-  decisionLogicalModel: "browser.decision.logicalModel",
+  decisionStrategy: "browser.decision.strategy",
   decisionTimeoutMs: "browser.decision.timeoutMs",
   decisionKeyRef: "browser.decision.keyRef",
   observationMode: "browser.observationMode",
@@ -112,13 +120,13 @@ export interface BrowserDecisionConfig {
   endpoint: string;
   /** preset 默认端点（只读派生，不是 setting 键）。 */
   presetEndpoint: string;
+  /** 兼容回落的单模型（hidden setting；provider 没有任何模型行时使用）。 */
   model: string;
   /**
-   * 决策聚合模型名（as-one 逻辑模型，成员为 System One provider/model，有序）。
-   * 空串 = 走旧的单 provider 直连；非空时由 credentials.ts 的 resolveDecisionPlan
-   * 按成员顺序/冷却选路，成员全不可用再回落单 provider（2026-12-31 用户定案）。
+   * 决策调用策略（2027-01-01 用户定案；设置键 `browser.decision.strategy`，非法值归一为 ordered）。
+   * 模型 ID 由兼容供应商页的 System One provider（real_model 行）维护。
    */
-  logicalModel: string;
+  strategy: DecisionStrategy;
   timeoutMs: number;
   /** 兼容保留字段，P1 不用于取钥（决策 Key 来自 as-one provider 凭据）。 */
   keyRef: string;
@@ -193,7 +201,7 @@ export const DEFAULT_CONFIG: BrowserConfig = {
     endpoint: DECISION_PRESETS.sensenova.endpoint,
     presetEndpoint: DECISION_PRESETS.sensenova.endpoint,
     model: DECISION_PRESETS.sensenova.model,
-    logicalModel: "",
+    strategy: "ordered",
     timeoutMs: 20000,
     keyRef: "",
     observationMode: "text",
@@ -306,6 +314,9 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
   const screenshotsRaw = str(g(K.screenshots), "final");
   const screenshots: ScreenshotMode =
     screenshotsRaw === "final" || screenshotsRaw === "every" || screenshotsRaw === "none" ? screenshotsRaw : "final";
+  const strategyRaw = str(g(K.decisionStrategy), "ordered");
+  const strategy: DecisionStrategy =
+    strategyRaw === "round-robin" || strategyRaw === "random" ? strategyRaw : "ordered";
   const { SEARCH_ENGINE_IDS } = engineIds();
   const IMAGE_ENGINE_IDS = ["saucenao", "iqdb", "tracemoe", "ascii2d", "yandex", "lens"] as const;
   return {
@@ -316,8 +327,8 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
       endpoint: str(g(K.decisionEndpoint), ""),
       presetEndpoint: presetDefault.endpoint,
       model: str(g(K.decisionModel), presetDefault.model),
-      // 决策聚合模型：空 = 单 provider 直连（旧行为不变）。
-      logicalModel: str(g(K.decisionLogicalModel), ""),
+      // 决策调用策略：非法/空 → ordered（2027-01-01 用户定案）。
+      strategy,
       timeoutMs: clampInt(g(K.decisionTimeoutMs), DEFAULT_CONFIG.decision.timeoutMs, 1000, 120000),
       keyRef: str(g(K.decisionKeyRef), ""),
       observationMode: str(g(K.observationMode), "text") === "text+image" ? "text+image" : "text",

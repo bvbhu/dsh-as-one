@@ -61,15 +61,15 @@ export interface DecisionClientDeps {
   /** 从 as-one provider vault 读取的 key 列表（调用时现读）。 */
   getKeys: () => Promise<string[]>;
   /**
-   * 决策聚合模型来源（按成员优先级，`resolveDecisionPlan` 的 aggregate 结果）。
+   * 决策来源（2027-01-01：按调用策略排序的模型列表，`resolveDecisionSources` 的结果）。
    * 返回空数组 / 未提供 → 走旧的单 provider 回调（getEndpoint/getModel/getKeys）。
-   * 聚合来源全部失败时，还会把单 provider 回调追加为最后一个兜底来源
+   * 多来源全部失败时，还会把单 provider 回调追加为最后一个兜底来源
    * （端点+模型与已有来源重复则不重复尝试）。
    */
   getSources?: () => Promise<DecisionSource[]>;
-  /** 某聚合来源的全部 key 都失败 → 调用方记冷却（只有聚合模式回调）。 */
+  /** 某来源的全部 key 都失败 → 调用方记冷却（只有多来源模式回调）。 */
   onSourceFailure?: (source: DecisionSource, error: DecisionError) => void;
-  /** 某聚合来源成功 → 调用方清冷却/记成功（只有聚合模式回调）。 */
+  /** 某来源成功 → 调用方清冷却/记成功（只有多来源模式回调）。 */
   onSourceSuccess?: (source: DecisionSource) => void;
   logger?: { debug?: (msg: string) => void };
 }
@@ -153,18 +153,18 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
     if (!state || !questions || typeof questions !== "object" || Array.isArray(questions) || Object.keys(questions).length === 0) {
       throw new DecisionError("INVALID_REQUEST", "state and a non-empty questions object are required");
     }
-    // ── 决策来源：聚合模型（多成员 failover）优先；无聚合时走旧单 provider 回调 ──
+    // ── 决策来源：按调用策略排列的模型来源（多来源 failover）优先；无来源时走旧单 provider 回调 ──
     let targets: DecisionSource[] = [];
-    let aggregate = false;
+    let multiSource = false;
     if (deps.getSources) {
       const planned = await deps.getSources();
       if (Array.isArray(planned) && planned.length > 0) {
         targets = planned;
-        aggregate = true;
+        multiSource = true;
       }
     }
     if (targets.length > 0) {
-      // 聚合成员全失败时的最后兜底：单 provider 路径（与已有来源端点+模型相同则不重复尝试）。
+      // 多来源全部失败时的最后兜底：单 provider 路径（与已有来源端点+模型相同则不重复尝试）。
       try {
         const endpoint = deps.getEndpoint();
         const model = deps.getModel();
@@ -175,7 +175,7 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
           }
         }
       } catch {
-        /* 兜底来源不可用不影响聚合来源 */
+        /* 兜底来源不可用不影响多来源路径 */
       }
     }
     if (targets.length === 0) {
@@ -248,7 +248,7 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
           sourceError = new DecisionError("HTTP", `决策接口返回 HTTP ${response.status}`, { status: response.status, body: text.slice(0, 300) });
           lastError = sourceError;
           if (response.status === 401 || response.status === 403 || response.status === 429 || response.status >= 500) continue;
-          break; // 非重试状态：本来源不再换 key（聚合模式下仍会 failover 到下一成员）
+          break; // 非重试状态：本来源不再换 key（多来源模式下仍会 failover 到下一模型）
         }
         let json: Record<string, unknown>;
         try {
@@ -265,7 +265,7 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
         }
         const usage = (json.usage && typeof json.usage === "object" ? json.usage : {}) as Record<string, unknown>;
         deps.logger?.debug?.(`[browser-task] decision ok via ${target.providerId || "(single)"}/${target.model}, input_tokens=${usage.input_tokens ?? "?"}, latency=${json.latency_ms ?? "?"}`);
-        if (aggregate) {
+        if (multiSource) {
           try {
             deps.onSourceSuccess?.(target);
           } catch {
@@ -278,9 +278,9 @@ export function createDecisionClient(deps: DecisionClientDeps): { ask: (args: De
           model: typeof json.model === "string" ? json.model : undefined,
         };
       }
-      // 本来源（成员）失败：聚合模式记冷却并尝试下一成员；单来源直接落到抛出。
+      // 本来源（模型）失败：多来源模式记冷却并尝试下一模型；单来源直接落到抛出。
       const err: DecisionError = sourceError ?? lastError ?? new DecisionError("FAILED", "决策请求失败");
-      if (aggregate) {
+      if (multiSource) {
         try {
           deps.onSourceFailure?.(target, err);
         } catch {

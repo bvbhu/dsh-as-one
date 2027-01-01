@@ -30,11 +30,13 @@ import type { AsOneCoreService } from "./core-service.js";
 import { readBrowserConfig } from "./browser/config.js";
 import { createDecisionClient } from "./browser/decision-client.js";
 import {
+  DECISION_DEFAULT_PROVIDER,
   decisionEndpointOf,
+  legacyDecisionModel,
   markDecisionSourceFailed,
   markDecisionSourceOk,
-  resolveDecisionPlan,
   resolveDecisionSource,
+  resolveDecisionSources,
   type DecisionProviderDeps,
 } from "./browser/credentials.js";
 import { createDaemonManager } from "./browser/daemon-client.js";
@@ -80,33 +82,42 @@ export function apply(ctx: Context): void {
   const providerDeps: DecisionProviderDeps = {
     getProvider: (id: string) => runtime.registry.getProvider(id),
     vault: runtime.vault,
-    // 决策聚合模型：as-one 逻辑模型表（有序成员）+ 端点健康表（冷却）。
-    getLogicalModel: (name: string) => runtime.db.logicalModel.get(name),
+    // 2027-01-01 用户定案：决策模型不作聚合模型 —— 模型 ID 来自所选 System One
+    // provider 的 real_model 行（库顺序）；端点健康表负责冷却 / 失败记账。
+    listModels: (providerId: string) => runtime.db.realModel.listByProvider(providerId).map((row) => row.model),
     health: runtime.health,
   };
+  /** round-robin 调用策略的轮换计数器（行闭包内共享；每次 ask 轮换一位起始模型）。 */
+  const decisionRotation = { counter: 0 };
+  /** 同一告警只在本行生命周期内打印一次（避免每次 ask 刷屏）。 */
+  const warnedDecision = new Set<string>();
 
   const decision = createDecisionClient({
     getEndpoint: () => {
       const cfg = getConfig().decision;
       if (cfg.endpoint) return cfg.endpoint;
-      const pdef = providerDeps.getProvider(cfg.provider);
+      const pdef = providerDeps.getProvider(cfg.provider.trim() || DECISION_DEFAULT_PROVIDER);
       return pdef ? decisionEndpointOf(pdef.baseUrl, "") : cfg.presetEndpoint;
     },
-    getModel: () => getConfig().decision.model,
+    getModel: () => legacyDecisionModel(getConfig()),
     getTimeoutMs: () => getConfig().decision.timeoutMs,
     // 决策模型 Key 只从 as-one provider 凭据/vault 取（绝不记日志）。
     getKeys: async () => (await resolveDecisionSource(getConfig(), providerDeps)).keys,
-    // 聚合模型（2026-12-31 用户定案）：browser.decision.logicalModel 非空时按成员顺序
-    // 选第一个可用（systemone + 有凭据 + 未冷却）的成员；空/不存在/全不可用 → 返回 []
-    // 让客户端回落上面的单 provider 回调，并把告警写日志。
+    // 调用策略（2027-01-01 用户定案）：按 provider 的模型 ID 列表 + browser.decision.strategy
+    // 选择来源（ordered / round-robin / random）；无模型行回落兼容单模型；无可用 key 返回 []
+    // 让客户端回落上面的单 provider 回调（报旧的 NO_API_KEY）。告警去重后写日志（不含 key）。
     getSources: async () => {
-      const plan = await resolveDecisionPlan(getConfig(), providerDeps);
-      for (const warning of plan.warnings) logger?.warn?.(`[browser-task] ${warning}`);
-      if (plan.mode !== "aggregate") return [];
-      logger?.debug?.(`[browser-task] decision plan: logical=${plan.logicalModel} → ${plan.sources.map((s) => `${s.providerId}/${s.model}`).join(" → ")}`);
+      const plan = await resolveDecisionSources(getConfig(), providerDeps, { rotation: decisionRotation, random: Math.random });
+      for (const warning of plan.warnings) {
+        if (warnedDecision.has(warning)) continue;
+        warnedDecision.add(warning);
+        logger?.warn?.(`[browser-task] ${warning}`);
+      }
+      if (plan.sources.length === 0) return [];
+      logger?.debug?.(`[browser-task] decision strategy=${plan.strategy} provider=${plan.providerId}${plan.legacyFallback ? " (legacy model fallback)" : ""} → ${plan.sources.map((s) => s.model).join(" → ")}`);
       return plan.sources;
     },
-    // 同一成员失败 → 记冷却（下次调用跳过）；全部成员都失败 → 抛错，由上层回落单 provider。
+    // 同一模型失败 → 记冷却（下次调用跳过）；全部模型都失败 → 抛错，由上层回落单 provider。
     onSourceFailure: (source, error) => markDecisionSourceFailed(providerDeps.health, source, error),
     onSourceSuccess: (source) => markDecisionSourceOk(providerDeps.health, source),
     logger,
