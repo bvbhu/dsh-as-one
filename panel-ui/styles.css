@@ -4053,8 +4053,16 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 .acct-row-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .acct-row-right .chan-badge b { font-variant-numeric: tabular-nums; font-weight: 600; }
 /* 行内重命名(2026-12-29 用户需求「渠道账号可重命名便于区分」):小号按钮 +
-   单行输入,宽度受限时截断,不撑破账号行。 */
+   单行输入,宽度受限时截断,不撑破账号行。
+   ⚠️ `appearance:none` + `font: inherit` 不能省(2027-01-01 用户报「删除按钮没样式」):
+   宿主 DSH 的通用 `.btn` 类带这两条重置,而本类没有 —— 桌面端 Chromium 于是给按钮
+   套上浏览器默认外观(系统灰底、黑字、圆角),看起来像裸按钮。桌面端与 Web 端
+   渲染基线不同,只有桌面端暴露这个问题。 */
 .acct-rename-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  line-height: 1.4;
   flex: none;
   font-size: 12px;
   padding: 2px 8px;
@@ -4068,6 +4076,10 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 /* 删除账号(2027-01-01 用户需求「建议在面板上添加删除按钮」):与「改名」同款小号
    按钮,但用危险色 —— 这是会清凭据的动作,点之前有二次确认框。 */
 .acct-remove-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  line-height: 1.4;
   flex: none;
   font-size: 12px;
   padding: 2px 8px;
