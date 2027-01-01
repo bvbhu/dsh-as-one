@@ -25,6 +25,11 @@
 import React from "react";
 import { insertIndexAt, moveItemTo, outsideRect } from "./logical-model-dnd.js";
 import {
+  findScrollContainer,
+  scrollByDuringDrag,
+  scrollTopOf,
+} from "./scroll-container.js";
+import {
   flatItemDeltas,
   pointerYInStartViewport,
   slotTopOf,
@@ -149,6 +154,8 @@ export function LogicalModelEditor({
     startX: number;
     startY: number;
     list: HTMLElement;
+    /** 真正的滚动容器(`.app-scroll`);取不到时退化到 window。 */
+    scroller: HTMLElement | null;
     scrollY0: number;
     gap: number;
     items: NodeDragItem[];
@@ -197,6 +204,10 @@ export function LogicalModelEditor({
     });
     const srcFlat = items.findIndex((it) => it.rowIndex === i);
     if (srcFlat < 0) return;
+    // ⚠️ 滚动容器取真正的内部滚动层(`.app-scroll`),不能用 window:
+    // DSH 外壳把面板放进中列,window.scrollY 恒 0 ⇒ 拖动中滚轮滚动时
+    // 位移补偿恒为 0 ⇒ 元素不再跟随指针(2027-01-01 用户报)。
+    const scroller = findScrollContainer(list);
     dragRef.current = {
       pointerId: e.pointerId,
       srcIndex: i,
@@ -207,7 +218,8 @@ export function LogicalModelEditor({
       startX: e.clientX,
       startY: e.clientY,
       list,
-      scrollY0: window.scrollY,
+      scroller,
+      scrollY0: scrollTopOf(scroller),
       gap: measureGap(items),
       items,
       els,
@@ -264,11 +276,11 @@ export function LogicalModelEditor({
       startDrag(d);
     }
     e.preventDefault();
-    // 视口边缘自动滚动先做:本帧后续读到的 scrollY 已含本次滚动,Δ 才准。
-    if (e.clientY < 80) window.scrollBy(0, -12);
-    else if (e.clientY > window.innerHeight - 80) window.scrollBy(0, 12);
-    const scrollDelta = window.scrollY - d.scrollY0;
-    d.target = { insertAt: insertAtOf(d, pointerYInStartViewport(e.clientY, window.scrollY, d.scrollY0)) };
+    // 视口边缘自动滚动先做:本帧后续读到的滚动量已含本次滚动,Δ 才准。
+    if (e.clientY < 80) scrollByDuringDrag(d.scroller, -12);
+    else if (e.clientY > window.innerHeight - 80) scrollByDuringDrag(d.scroller, 12);
+    const scrollDelta = scrollTopOf(d.scroller) - d.scrollY0;
+    d.target = { insertAt: insertAtOf(d, pointerYInStartViewport(e.clientY, scrollTopOf(d.scroller), d.scrollY0)) };
     writeFlatDeltas(d);
     // 源行本身即时跟手(无过渡,见 CSS .isDragSource);纵向补偿 window 滚动 Δ。
     const dx = e.clientX - d.startX;

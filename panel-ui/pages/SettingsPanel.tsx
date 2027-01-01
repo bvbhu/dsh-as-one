@@ -42,6 +42,11 @@ import {
 import type { RuleGroups, TierRule, WindowProfileRow } from "./settings-rules";
 import { moveItemTo, insertIndexAt, outsideRect } from "../components/logical-model-dnd.js";
 import {
+  findScrollContainer,
+  scrollByDuringDrag,
+  scrollTopOf,
+} from "../components/scroll-container.js";
+import {
   flatItemDeltas,
   pointerYInStartViewport,
   slotTopOf,
@@ -2052,6 +2057,15 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
     startX: number;
     startY: number;
     ul: HTMLElement;
+    /**
+     * 真正的滚动容器(`.app-scroll`,overflow-y:auto)。
+     *
+     * ⚠️ **不能用 window**(2027-01-01 用户报「滚动鼠标滚轮后元素不再跟随指针」):
+     * 面板滚动发生在 `.app-scroll` 内部容器里,`window.scrollY` 恒为 0 ⇒ 拖动中
+     * 滚轮滚动算出的 `scrollDelta` 永远是 0 ⇒ 源行的 translateY 少加了这段位移
+     * ⇒ 元素与指针分离。DSH 外壳把面板放进中列,窗口本身不滚。
+     */
+    scroller: HTMLElement | null;
     scrollY0: number;
     gap: number;
     items: SchedDragItem[];
@@ -2104,6 +2118,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
     });
     const srcFlat = items.findIndex((it) => it.tier === tier && it.rowIndex === index);
     if (srcFlat < 0) return;
+    const scroller = findScrollContainer(root);
     dragStateRef.current = {
       pointerId: e.pointerId,
       srcTier: tier,
@@ -2115,7 +2130,8 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       startX: e.clientX,
       startY: e.clientY,
       ul: root,
-      scrollY0: window.scrollY,
+      scroller,
+      scrollY0: scrollTopOf(scroller),
       gap: measureSchedGap(items),
       items,
       liEls,
@@ -2218,13 +2234,13 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       startSchedDrag(d);
     }
     e.preventDefault();
-    // 视口边缘自动滚动先做:让本帧后续读到的 window.scrollY 已含本次滚动,
+    // 视口边缘自动滚动先做:让本帧后续读到的滚动量已含本次滚动,
     // 落点换算与源行跟随位移都用最新 Δ(列表很长时拖到上下边缘也能继续)。
-    if (e.clientY < 80) window.scrollBy(0, -12);
-    else if (e.clientY > window.innerHeight - 80) window.scrollBy(0, 12);
-    const scrollDelta = window.scrollY - d.scrollY0;
+    if (e.clientY < 80) scrollByDuringDrag(d.scroller, -12);
+    else if (e.clientY > window.innerHeight - 80) scrollByDuringDrag(d.scroller, 12);
+    const scrollDelta = scrollTopOf(d.scroller) - d.scrollY0;
     // 指针 Y 换算到「起始视口坐标系」(与快照 items.top 同系;支持拖动中滚动)。
-    d.target = tierInsertAt(d, pointerYInStartViewport(e.clientY, window.scrollY, d.scrollY0));
+    d.target = tierInsertAt(d, pointerYInStartViewport(e.clientY, scrollTopOf(d.scroller), d.scrollY0));
     writeFlatDeltas(d);
     // v3:源行 `<li>` 本身即时跟手(无过渡,见 CSS .isDragSource)。纵向补偿
     // window 滚动 Δ —— li 的布局位置随滚动上移 Δ,translateY 要加回 Δ 才不漂。
