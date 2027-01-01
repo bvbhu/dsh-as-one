@@ -1593,7 +1593,10 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
           tools: undefined,
           // 选路门槛:这块报文体量多少,就只让装得下它的真实模型参与。
           // 按「字符数 / 3」高估一点(中文 1 token ≈ 1 字),宁可多排除一台。
-          minInputTokens: constrainThis ? Math.max(1024, Math.ceil(promptChars / 3)) : undefined,
+          // ⚠️ 放宽重试要显式写 **0**:网关对所有请求都按报文估算门槛(见
+          // `gateway-upstream.ts` 的 `minInputTokensOf`),`undefined` 会被当成
+          // 「调用方没意见」而重新按估算过滤 —— 那这一步就永远放不宽。
+          minInputTokens: constrainThis ? Math.max(1024, Math.ceil(promptChars / 3)) : 0,
           // 每块一条独立的亲和键:同一条键会把并发请求排到同一个凭据上,
           // 那个凭据 `concurrency=1` 时后续请求直接 `all_busy`。
           prompt_cache_key: `${baseSession}#${slot}`,

@@ -64,6 +64,8 @@ interface EpDef {
   concurrency?: number;
   vision?: boolean;
   protocol?: string;
+  /** 端点声明的输入窗口(不写 = 未声明,见 `minInputTokens` 的语义)。 */
+  window?: number;
 }
 
 /** 构造一个端点快照(等价于 `Endpoint.from_dict` 的输入)。 */
@@ -78,6 +80,7 @@ function ep(def: EpDef): EndpointSnapshot {
     protocol: def.protocol ?? "openai",
     concurrency: def.concurrency ?? 1,
     supportsVision: def.vision ?? false,
+    ...(def.window === undefined ? {} : { maxInputTokens: def.window }),
   };
 }
 
@@ -1961,5 +1964,58 @@ describe("thawProvider：签到补回额度后按渠道清冷却（2026-12-27）
     expect(router.thawProvider("modelscope")).toBe(1);
     expect(router.health.known("modelscope/m@modelscope/modelscope-0")).toBe(false);
     expect(router.health.known("trae/m@trae/u")).toBe(true);
+  });
+});
+
+describe("输入窗口约束(minInputTokens)：装不下这条报文的端点不参与选路", () => {
+  it("窗口小于门槛的成员被排除,装得下的那个被选中", () => {
+    const { router } = makeRouter();
+    const ch = chain([
+      { model: "small", window: 8000 },
+      { model: "big", window: 128000 },
+    ]);
+    // 门槛 30000:small(8000)装不下 → 只能选 big。
+    const plan = router.plan({ chain: ch, sessionId: "s", minInputTokens: 30000 });
+    expect(plan.item?.endpoint.model).toBe("big");
+  });
+
+  it("门槛比所有成员都大时**全滤光不过滤**(交给调用方兜底),不返回 all_busy", () => {
+    // ⚠️ 这是既有语义:压缩分块那条路靠「让更小的窗口试一次、失败就减半重切」
+    //    兜底,在这里过滤成 all_busy 会把整条路堵死。
+    const { router } = makeRouter();
+    const ch = chain([
+      { model: "a", window: 4000 },
+      { model: "b", window: 8000 },
+    ]);
+    const plan = router.plan({ chain: ch, sessionId: "s", minInputTokens: 999999 });
+    expect(plan.item?.endpoint.model).toBe("a");
+  });
+
+  it("未声明窗口(maxInputTokens 为空)的端点**保留**:不能凭未知就排除它", () => {
+    const { router } = makeRouter();
+    const ch = chain([{ model: "unknown-window" }]);
+    const plan = router.plan({ chain: ch, sessionId: "s", minInputTokens: 500000 });
+    expect(plan.item?.endpoint.model).toBe("unknown-window");
+  });
+
+  it("门槛 0 / 缺省 = 不约束(普通请求的默认语义)", () => {
+    const { router } = makeRouter();
+    const ch = chain([
+      { model: "small", window: 1000 },
+      { model: "big", window: 100000 },
+    ]);
+    expect(router.plan({ chain: ch, sessionId: "s", minInputTokens: 0 }).item?.endpoint.model).toBe("small");
+    expect(router.plan({ chain: ch, sessionId: "s2" }).item?.endpoint.model).toBe("small");
+  });
+
+  it("窗口约束与视觉约束叠加:视觉端点窗口不够时不会被选", () => {
+    const { router } = makeRouter();
+    const ch = chain([
+      { model: "vision-small", vision: true, window: 8000 },
+      { model: "text-big", window: 200000 },
+    ]);
+    const plan = router.plan({ chain: ch, sessionId: "s", needsVision: true, minInputTokens: 50000 });
+    // 视觉池(只剩 vision-small)装不下 → 全滤光不过滤 → 回到池首(视觉端点)。
+    expect(plan.item?.endpoint.model).toBe("vision-small");
   });
 });

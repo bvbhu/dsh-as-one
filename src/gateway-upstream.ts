@@ -707,6 +707,34 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
     runtime.logicalOutputCap?.(logicalName) ?? null;
 
   /**
+   * 选路用的 prompt 量(估算 token):让 Router 把**装不下这条报文的端点**
+   * 从候选里排除(2027-01-01 用户定案「扩展到所有请求」)。
+   *
+   * 为什么放在网关而不是各个请求构造处:上游请求有三个来源(DSH 适配器、
+   * `/v1/chat/completions`、`/v1/messages`),在构造处各填一遍就必然有漏;
+   * 而这里是**所有来源唯一的选路口**,在这里算一次就对全部来源生效。
+   *
+   * 口径:
+   * - 调用方显式给了 `minInputTokens`(压缩分块按块大小填)时**以它为准**:
+   *   那是调用方按自己的预算算出来的硬门槛,这里再叠一层估算只会让
+   *   「按窗口切好的块」被更保守的估值挡掉。
+   * - 没给时按**桥接后的**实际报文估算(messages + tools),因为上游
+   *   prompt_tokens 把工具定义也算进去(实测 20~40 个工具定义 = 几万 token)。
+   * - 估算口径用默认的字符加权(`estimateRequestTokens` 的默认计数器):
+   *   这里的端点是**候选**集合,真实模型 tokenizer 只有 DeepSeek 一家有,
+   *   按候选挑计数器会让同一份报文在不同候选上得出不同门槛。
+   */
+  const minInputTokensOf = (req: UpstreamRequest, bridged: UpstreamRequest): number => {
+    const explicit = req.minInputTokens;
+    // 显式值(含 0)一律照办:0 是压缩分块「放宽窗口约束重试」的豁免信号,
+    // 见 `llm-adapter.ts` 的 `constrainThis`。
+    if (typeof explicit === "number" && Number.isFinite(explicit)) {
+      return explicit > 0 ? Math.floor(explicit) : 0;
+    }
+    return estimateRequestTokens(bridged.messages, bridged.tools);
+  };
+
+  /**
    * 本次请求的重试策略 —— **一次读齐**(`RetryPolicy` 的 immutability 理由):
    * 一次请求里退避参数必须前后一致。若每次算延迟都回库读一遍,运维在两次重试
    * 之间改了 `retry.base_backoff_s`,这一次请求的退避序列就变成两段不同斜率的
@@ -1014,6 +1042,8 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         // ⚠️ 图像桥:请求带图且链上看不见图(或图片超上游硬限)时,先把图转成
         // 文字证据再选路 —— 桥接**不阻断**主请求(失败时原样放行)。
         const bridged = await bridgeImagesIfNeeded(req, sessionId ?? "");
+        // 选路门槛:这条报文装得下多少 token,只让窗口够大的成员参与。
+        const minInputTokens = minInputTokensOf(req, bridged);
         const tried = new Set<string>();
         // ⏱️ TTFT 起点:客户端请求进网关的时刻(`req_t0 = time.monotonic()`
         // 只取一次,不随每档 attempt 重开)。⚠️ 放在 attempt 循环**外**:sensenova
@@ -1135,8 +1165,9 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             // 直连保留无视冷却语义（ignoreCooldown:true）—— 冷却只挡后续请求，
             // 不挡「直连的这一次」(m02240)。
             ignoreCooldown: directRequest,
-            // 压缩分块会填:块大小按真实模型窗口算,选路就不许挑装不下它的端点。
-            minInputTokens: req.minInputTokens,
+            // 这条报文装得下多少 token(估算):窗口不够的成员不参与选路。
+            // 压缩分块另有按块大小的显式值,显式 0 = 放宽重试。
+            minInputTokens,
           });
           const item = plan.item;
           if (!item) throw planErrorOf(plan.reason ?? "", lastError);
@@ -1885,6 +1916,8 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
         // ⚠️ 图像桥:请求带图且链上看不见图(或图片超上游硬限)时,先把图转成
         // 文字证据再选路 —— 桥接**不阻断**主请求(失败时原样放行)。
         const bridged = await bridgeImagesIfNeeded(req, sessionId ?? "");
+        // 选路门槛:这条报文装得下多少 token,只让窗口够大的成员参与。
+        const minInputTokens = minInputTokensOf(req, bridged);
         const tried = new Set<string>();
         // ⚠️ **被抢占过的端点**(m02240):同 stream() 口径 —— 抢占是「直连要这个
         // 位置」,选回它只会被再抢一次。换档 = 去**别的**模型。
@@ -1965,8 +1998,9 @@ export function buildResolveUpstream(runtime: UpstreamRuntime): (model: string) 
             // 直连保留无视冷却语义（ignoreCooldown:true）—— 冷却只挡后续请求，
             // 不挡「直连的这一次」(m02240)。
             ignoreCooldown: directRequest,
-            // 压缩分块会填:块大小按真实模型窗口算,选路就不许挑装不下它的端点。
-            minInputTokens: req.minInputTokens,
+            // 这条报文装得下多少 token(估算):窗口不够的成员不参与选路。
+            // 压缩分块另有按块大小的显式值,显式 0 = 放宽重试。
+            minInputTokens,
           });
           const item = plan.item;
           if (!item) throw planErrorOf(plan.reason ?? "", lastError);
