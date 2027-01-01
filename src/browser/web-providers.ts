@@ -12,6 +12,7 @@
 import type { BrowserConfig } from "./config.js";
 import type { SearchResult } from "./engines/types.js";
 import type { FetchedPage } from "./fetch/page.js";
+import type { WebImageSearchRequest, WebImageSearchResult } from "./image/web-search.js";
 
 const OFFICIAL_SEARCH_IDS = new Set(["deepseek-search-api", "deepseek-official"]);
 const OFFICIAL_FETCH_IDS = new Set(["http", "deepseek-fetch-api"]);
@@ -22,6 +23,8 @@ export interface WebSearchProvider {
   description: string;
   available: () => boolean;
   search(request: { query?: string; maxResults?: number }, signal?: AbortSignal): Promise<{ sources: SearchResult[]; truncated: boolean }>;
+  /** DSH v0.4.1-alpha.2 新增的可选能力：同输入输出接管以文搜图 / 以图搜图。 */
+  searchImages?(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult>;
 }
 
 export interface WebFetchProvider {
@@ -32,16 +35,17 @@ export interface WebFetchProvider {
   fetch(request: { url?: string }, signal?: AbortSignal): Promise<{ url: string; statusCode: number; body: { kind: "text"; content: string }; truncated: boolean }>;
 }
 
-export function createSearchProvider({ getConfig, pool, logger }: {
+export function createSearchProvider({ getConfig, pool, imageSearch, logger }: {
   getConfig: () => BrowserConfig;
   pool: { run: (args: { query: string; maxResults?: number; signal?: AbortSignal }) => Promise<{ sources: SearchResult[]; truncated: boolean; diagnostics?: Record<string, unknown> }> };
+  imageSearch?: { searchImages: (request: WebImageSearchRequest, signal?: AbortSignal) => Promise<WebImageSearchResult> };
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
 }): WebSearchProvider {
   const config = (): BrowserConfig => getConfig();
   return {
     id: "browser-task",
     title: "Browser task search",
-    description: "Free-first multi-engine search (AnySearch, DuckDuckGo Lite, Bing, SearXNG, optional keyed engines / DeepSeek Search API).",
+    description: "Free-first multi-engine search (AnySearch, DuckDuckGo Lite, Bing, SearXNG, optional keyed engines / DeepSeek Search API) + image search (text/image to image).",
     available: () => true,
     async search(request, signal) {
       const query = String(request?.query || "").trim();
@@ -57,6 +61,16 @@ export function createSearchProvider({ getConfig, pool, logger }: {
         return { sources: [], truncated: false };
       }
     },
+    ...(imageSearch ? {
+      async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult> {
+        try {
+          return await imageSearch.searchImages(request, signal);
+        } catch (error) {
+          logger?.warn?.(`[browser-task] searchImages failed: ${error instanceof Error ? error.message : String(error)}`);
+          return { sources: [], truncated: false };
+        }
+      },
+    } : {}),
   };
 }
 

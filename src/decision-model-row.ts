@@ -46,6 +46,7 @@ import { createPageFetcher } from "./browser/fetch/page.js";
 import { createSearchPool } from "./browser/search/pool.js";
 import { browserTaskTool } from "./browser/tool.js";
 import { applyWebTakeover, createFetchProvider, createSearchProvider } from "./browser/web-providers.js";
+import { createImageSearch } from "./browser/image/web-search.js";
 
 export const name = "@bvbhu/as-one/decision-model";
 export const inject = ["asOneCore", "tools", "web"];
@@ -162,7 +163,8 @@ export function apply(ctx: Context): void {
   host.inject(["web"], (sctx) => {
     sctx.effect(() => {
       const disposers: Array<() => void> = [];
-      const searchProvider = createSearchProvider({ getConfig, pool, logger });
+      const imageSearch = createImageSearch({ getConfig, ctx: host, logger });
+      const searchProvider = createSearchProvider({ getConfig, pool, imageSearch, logger });
       const fetchProvider = createFetchProvider({ getConfig, pageFetcher, logger });
       try {
         disposers.push(sctx.web.registerSearchProvider(searchProvider));

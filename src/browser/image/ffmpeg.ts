@@ -108,6 +108,20 @@ export async function extractFrames({ video, at = [], ffmpegPath, signal }: {
 
 /** Crop to the top half via ffmpeg. */
 export async function cropTop({ bytes, ffmpegPath, mime }: { bytes: Buffer; ffmpegPath?: string; mime: string }): Promise<{ bytes: Buffer; mime?: string; note?: string; cropped: boolean }> {
+  return cropRegion({ bytes, ffmpegPath, mime, region: { xMin: 0, yMin: 0, xMax: 1, yMax: 0.5 } });
+}
+
+/** 按 DSH 的归一化区域（0..1 比例）裁剪查图区域；ffmpeg 不可用时如实回落整图。 */
+export async function cropRegion({ bytes, ffmpegPath, mime, region }: {
+  bytes: Buffer;
+  ffmpegPath?: string;
+  mime: string;
+  region: { xMin: number; yMin: number; xMax: number; yMax: number };
+}): Promise<{ bytes: Buffer; mime?: string; note?: string; cropped: boolean }> {
+  const r = region;
+  const valid = [r.xMin, r.yMin, r.xMax, r.yMax].every((v) => Number.isFinite(v) && v >= 0 && v <= 1)
+    && r.xMax > r.xMin && r.yMax > r.yMin;
+  if (!valid) return { bytes, note: "区域坐标非法，改用整张图", cropped: false };
   const ffmpeg = await resolveFfmpeg(ffmpegPath);
   if (!ffmpeg.ok) return { bytes, note: ffmpeg.error, cropped: false };
   return withTempDir(async (dir) => {
@@ -115,8 +129,9 @@ export async function cropTop({ bytes, ffmpegPath, mime }: { bytes: Buffer; ffmp
     const input = join(dir, `in${ext}`);
     const output = join(dir, "out.jpg");
     await writeFile(input, bytes);
-    await run(ffmpeg.path, ["-v", "error", "-i", input, "-vf", "crop=iw:ih/2:0:0", "-q:v", "3", "-y", output]).catch(() => undefined);
+    const filter = `crop=iw*${r.xMax - r.xMin}:ih*${r.yMax - r.yMin}:iw*${r.xMin}:ih*${r.yMin}`;
+    await run(ffmpeg.path, ["-v", "error", "-i", input, "-vf", filter, "-q:v", "3", "-y", output]).catch(() => undefined);
     if (!existsSync(output)) return { bytes, note: "裁剪失败，改用整张图", cropped: false };
-    return { bytes: await readFile(output), mime: "image/jpeg", note: "已裁剪为上半身", cropped: true };
+    return { bytes: await readFile(output), mime: "image/jpeg", note: "已按区域裁剪", cropped: true };
   });
 }
