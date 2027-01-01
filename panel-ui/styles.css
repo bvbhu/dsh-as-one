@@ -4074,7 +4074,10 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
 }
 .acct-rename-btn:hover { background: var(--surface-deep); }
 /* 删除账号(2027-01-01 用户需求「建议在面板上添加删除按钮」):与「改名」同款小号
-   按钮,但用危险色 —— 这是会清凭据的动作,点之前有二次确认框。 */
+   按钮,但用**明确的危险色** —— 这是会清凭据的动作,点之前有二次确认框。
+   ⚠️ 2027-01-01 用户报「删除按钮没样式」:之前只有 `color: var(--bad)` 一处红字,
+   在浅色/半透明面板上与普通按钮几乎一样(看起来像浏览器默认按钮)。现在补上
+   淡红底 + 红边,一眼能认出是危险动作。 */
 .acct-remove-btn {
   appearance: none;
   -webkit-appearance: none;
@@ -4083,15 +4086,19 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   flex: none;
   font-size: 12px;
   padding: 2px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--bad) 55%, transparent);
   border-radius: 6px;
-  background: transparent;
+  background: var(--surface-bad);
   color: var(--bad);
+  font-weight: 600;
   cursor: pointer;
 }
 .acct-remove-btn:hover:not(:disabled) {
-  background: var(--surface-deep);
+  background: color-mix(in srgb, var(--bad) 26%, transparent);
   border-color: var(--bad);
+}
+.acct-remove-btn:active:not(:disabled) {
+  background: color-mix(in srgb, var(--bad) 34%, transparent);
 }
 .acct-remove-btn:disabled { opacity: 0.6; cursor: default; }
 .acct-rename-input {
