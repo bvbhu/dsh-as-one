@@ -932,6 +932,10 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
   // 前端过滤掉 —— 数据层仍然「有凭据就出卡」,过滤职责只在渲染层一处,方便复用。
   const channelOverviewImpl = async (): Promise<ChannelOverview> => {
     const cards: ChannelOverviewCard[] = [];
+    // 插件化渠道(workbuddy 等已迁到 magpie 插件)走下方插件段统一出卡并标
+    // `plugin:true`,不再在原生段重复出卡 —— 否则渲染层按原生「无凭据=不存在」
+    // 判据把卡藏掉,删号后用户连「接入账号」入口都找不到。
+    const pluginIds = new Set(pluginChannelIds());
 
     const accountsOfProvider = async (pid: string): Promise<ChannelOverviewAccount[]> => {
       const out: ChannelOverviewAccount[] = [];
@@ -976,7 +980,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     };
 
     // Trae / WorkBuddy:运行期额度缓存(chQuotaCache)
-    for (const pid of ["trae", "workbuddy"]) {
+    for (const pid of ["trae", "workbuddy"].filter((p) => !pluginIds.has(p))) {
       const accounts = await accountsOfProvider(pid);
       cards.push({
         provider: pid,
@@ -991,7 +995,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     }
 
     // MiniMax:额度缓存(probe_minimax_quota 写的同一份 chQuotaCache)
-    {
+    if (!pluginIds.has("minimax")) {
       const accounts = await accountsOfProvider("minimax");
       cards.push({
         provider: "minimax",
@@ -1006,7 +1010,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     // CodeArts:AK/SK 签名网关,没有额度探针(不进 CH_QUOTA_PROVIDERS),但凭据
     // 仍在 credential 表里 —— 卡头按凭据行出账号(未采集 = 余额未知),和 minimax
     // 同款「有凭据就出卡」口径。展开后由 ChannelPage 读 real_model 列模型。
-    {
+    if (!pluginIds.has("codearts")) {
       const accounts = await accountsOfProvider("codearts");
       cards.push({
         provider: "codearts",
@@ -1021,7 +1025,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     // AStudio:凭据 secret 列放 modelBearerToken（推理用），raw_json 放 Cookie
     // 三件套（ssoSessionId/accountId/token，签到+额度用）；两族凭据不能混用。
     // 额度走 chQuotaCache，行为与 trae/workbuddy 一致：有凭据就出卡，未采集显示未知。
-    {
+    if (!pluginIds.has("astudio")) {
       const accounts = await accountsOfProvider("astudio");
       cards.push({
         provider: "astudio",
@@ -1040,7 +1044,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     // JWT 会话到期(卡头那个 03-04),跟积分没关系。
     // ⚠️ 2026-12-14 用户定案:主数字改为通用池 5h 与周余量的**较小值**
     // (先见底的那个窗口才是真上限),重置时间跟同一个窗口走。
-    {
+    if (!pluginIds.has("sensenova")) {
       const cached = new Map(
         snn.methods.sensenovaQuotaCached().map((c) => [c.username, c]),
       );
@@ -1139,7 +1143,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     //
     // ⚠️ 卡片顺序:原生渠道在前、插件渠道在后 —— 由前端排序保证(任务书「插件渠道排最后」),
     // 这里只负责如实枚举。
-    for (const pid of pluginChannelIds()) {
+    for (const pid of pluginIds) {
       const accounts = await accountsOfProvider(pid);
       cards.push({
         provider: pid,
@@ -1149,6 +1153,7 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
         signedIn: accounts.length > 0,
         accounts,
         note: null,
+        plugin: true,
       });
     }
 
@@ -1157,12 +1162,17 @@ export function createPanel(ctx: PanelContext, deps: PanelDeps): PanelBundle {
     // 展示层据此闭嘴；其余渠道未采集仍如实提示（展示与能力分离）。
     // ⚠️ 2026-12-24 修订：codearts 的 remaining 是上游真实值（package_credit_remain），
     // 已放行展示 ⇒ 不再标（只有到期是估算不采信）。codearts 未采集时仍如实提示。
+    // ⚠️ 2027-01-01 用户定案「移除原生渠道，全部插件」：所有渠道卡统一标
+    // `plugin: true`，渲染层不再区分原生/插件两套判据 —— 无凭据也出卡，
+    // 让「接入账号」入口始终可达（含删号后的 workbuddy）。
     return {
-      cards: cards.map((card) =>
-        DISPLAY_UNTRUSTED_ESTIMATE_PROVIDERS.has(card.provider)
-          ? { ...card, quota_unavailable: true }
-          : card,
-      ),
+      cards: cards.map((card) => ({
+        ...card,
+        plugin: true,
+        ...(DISPLAY_UNTRUSTED_ESTIMATE_PROVIDERS.has(card.provider)
+          ? { quota_unavailable: true }
+          : {}),
+      })),
     };
   };
 

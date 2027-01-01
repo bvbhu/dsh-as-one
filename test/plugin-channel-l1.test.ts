@@ -86,6 +86,7 @@ describe("channelOverview：枚举插件渠道", () => {
     expect(noAcct).toBeDefined();
     expect(noAcct?.signedIn).toBe(false);
     expect(noAcct?.accounts).toEqual([]);
+    expect(noAcct?.plugin).toBe(true);
 
     // ⑤ 原生渠道的卡不受影响(回归)。
     expect(ov.cards.find((c) => c.provider === "astudio")).toBeDefined();
@@ -194,9 +195,31 @@ describe("渲染层判据:原生渠道隐藏无凭据卡,插件渠道不受该�
     // 这条判据是原生渠道的「没凭据 = 对用户不存在」;插件渠道**不能**用它 ——
     // 插件账号正是靠展开后的「接入账号」区接进来的,按这条判据会把入口一起藏掉。
     expect(isChannelCardVisible({ enabled: true, accounts: [] })).toBe(false);
+    expect(isChannelCardVisible({ enabled: true, accounts: [], plugin: true })).toBe(true);
     expect(isChannelCardVisible({ enabled: true, accounts: [{}] })).toBe(true);
     expect(isChannelCardVisible({ enabled: false, accounts: [{}] })).toBe(false);
     expect(isChannelCardVisible(undefined)).toBe(false);
+  });
+
+  it("已插件化的原生渠道(workbuddy)只出一张 plugin 卡,删号后仍可见", async () => {
+    // 2027-01-01 用户报「渠道页的 workbuddy 呢」:workbuddy 已是 protocol=plugin,
+    // 此前原生段与插件段各出一张卡,前端按原生「无凭据=不存在」把卡藏掉,
+    // 删号后连「接入账号」入口都找不到。
+    const dbPath = join(makeTmpDir(), "as-one.db");
+    seedPluginProvider(dbPath, "workbuddy");
+
+    const rt = await setupAsOne({ dbPath, env: {} });
+    const host = createPanelHost(rt, { gatewayPort: 4000 });
+
+    const ov = await host.panel.channelOverview();
+    const wbCards = ov.cards.filter((c) => c.provider === "workbuddy");
+    expect(wbCards).toHaveLength(1);
+    expect(wbCards[0]?.plugin).toBe(true);
+    expect(wbCards[0]?.enabled).toBe(true);
+    expect(wbCards[0]?.accounts).toEqual([]);
+    expect(isChannelCardVisible(wbCards[0])).toBe(true);
+
+    rt.dispose();
   });
 });
 

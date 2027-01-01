@@ -877,6 +877,12 @@ export interface ChannelOverviewCard {
   /** 渠道级错误/说明(如 workbuddy 无凭据)。 */
   note: string | null;
   /**
+   * 该渠道已插件化(protocol=plugin 或有有效插件配置)。
+   * 插件渠道的账号靠展开后的「接入账号」区接入,0 凭据时也要出卡,
+   * 因此渲染层不能套「原生渠道无凭据=不存在」的判据。
+   */
+  plugin?: boolean;
+  /**
    * 该渠道按 2026-12-23 定案「放弃插件估算」**永不提供额度估算值**
    * （codearts / workrally：插件给的到期/积分估算一律不采信，remaining/expires 恒 null）。
    *

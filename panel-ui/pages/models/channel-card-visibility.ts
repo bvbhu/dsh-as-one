@@ -12,13 +12,20 @@
  *    「一个凭据都没有的渠道」对用户**不存在** —— 摆一张空卡只会让人以为是故障。
  *    判据用凭据列表长度,与签到 chip 的 `accounts > 0` 同一口径。
  *
+ *    ⚠️ 2027-01-01 补充:已插件化的渠道(`plugin:true`)不适用「无凭据=不存在」——
+ *    插件账号正是靠展开后的「接入账号」区接进来的,一条凭据都没有时(例如用户
+ *    删掉国内 WorkBuddy 号、又装好图灵盾插件准备重新登录)恰恰最需要看到这张卡,
+ *    否则用户永远走不到登录入口。这与插件渠道卡(见 `ChannelsPage` 的
+ *    `pluginCards`)的既有口径一致。
+ *
  * `undefined`(首帧 `channelOverview` 还没回来)= 不渲染:宁可短暂空白,
  * 也不要闪出几张空卡再消失。
  */
 export function isChannelCardVisible(
-  card: { enabled?: boolean; accounts: readonly unknown[] } | undefined,
+  card: { enabled?: boolean; accounts: readonly unknown[]; plugin?: boolean } | undefined,
 ): boolean {
   if (card === undefined) return false;
   if (card.enabled === false) return false;
+  if (card.plugin === true) return true;
   return card.accounts.length > 0;
 }

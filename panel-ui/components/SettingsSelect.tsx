@@ -11,6 +11,23 @@ export interface SelectOption {
   description?: string;
 }
 
+/**
+ * 弹层列表实际渲染的候选项 —— 带 `emptyLabel` 时把空值选项排在最前。
+ *
+ * 2027-01-01 用户报「压缩摘要无法清空」：旧实现只在隐藏的原生 `<select>` 里
+ * 写了空值 `<option>`，`SettingsSelect` 的弹层只遍历 `props.options`，所以
+ * 用户点开下拉根本选不到空值（「跟随会话当前模型 / 不重路由 / 未选择」）。
+ * 抽成纯函数便于单测（vitest 是 node 环境，无 DOM）。
+ */
+export function selectItems(
+  options: readonly SelectOption[],
+  emptyLabel?: string,
+): SelectOption[] {
+  if (emptyLabel === undefined) return [...options];
+  if (options.some((option) => option.value === "")) return [...options];
+  return [{ value: "", label: emptyLabel }, ...options];
+}
+
 /** 设置页统一下拉（2026-11-30 用户「优化下拉框」）：
  *  原生 select 保留在 DOM 中承担值/禁用/表单语义，按钮只负责打开 portal 弹层。
  *  完整 label 不会被固定宽度或原生 option 的桌面样式截断；焦点留在 combobox 按钮，
@@ -34,8 +51,13 @@ export function SettingsSelect(props: {
   const id = React.useId();
   const optionsId = `${id}-options`;
   const disabled = props.disabled === true || props.busy === true;
-  const selectedIndex = props.options.findIndex((option) => option.value === props.value);
-  const selected = props.options[selectedIndex];
+  // 空值选项（2027-01-01 用户报「压缩摘要无法清空」）：弹层 listbox 必须也有
+  // 这一项。以前只有隐藏的原生 <select> 里写了 `<option value="">`，弹层却只
+  // 遍历 `props.options` → 用户点开下拉只看到聚合模型，选不到「跟随会话当前
+  // 模型 / 不重路由」。
+  const items = selectItems(props.options, props.emptyLabel);
+  const selectedIndex = items.findIndex((option) => option.value === props.value);
+  const selected = items[selectedIndex];
   const display = selected === undefined
     ? props.value || props.emptyLabel || props.label
     : selected.shortLabel ?? selected.label;
@@ -52,7 +74,7 @@ export function SettingsSelect(props: {
     anchorRef.current?.focus();
   };
   const moveActive = (key: string): void => {
-    const count = props.options.length;
+    const count = items.length;
     if (count === 0) return;
     setActiveIndex((index) => {
       if (key === "Home") return 0;
@@ -73,8 +95,7 @@ export function SettingsSelect(props: {
         tabIndex={-1}
         aria-hidden="true"
       >
-        {props.emptyLabel !== undefined ? <option value="">{props.emptyLabel}</option> : null}
-        {props.options.map((option) => (
+        {items.map((option) => (
           <option key={option.value} value={option.value} disabled={option.disabled}>
             {option.label}
           </option>
@@ -99,7 +120,7 @@ export function SettingsSelect(props: {
             event.preventDefault();
             if (!open) {
               const index = event.key === "End"
-                ? props.options.length - 1
+                ? items.length - 1
                 : event.key === "Home"
                   ? 0
                   : selectedIndex >= 0 ? selectedIndex : 0;
@@ -110,7 +131,7 @@ export function SettingsSelect(props: {
           } else if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             if (!open) openAt(selectedIndex >= 0 ? selectedIndex : 0);
-            else commit(props.options[activeIndex] ?? selected);
+            else commit(items[activeIndex] ?? selected);
           } else if (event.key === "Escape" && open) {
             event.preventDefault();
             close();
@@ -133,9 +154,9 @@ export function SettingsSelect(props: {
         presentation
       >
         <div id={optionsId} role="listbox" aria-label={props.label}>
-          {props.options.map((option, index) => (
+          {items.map((option, index) => (
             <div
-              key={option.value}
+              key={option.value === "" ? "__empty__" : option.value}
               id={listOptionId(index)}
               role="option"
               aria-selected={option.value === props.value}

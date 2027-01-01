@@ -49,25 +49,19 @@ import { isChannelCardVisible } from "./channel-card-visibility";
 /* 2026-11-15 起所有渠道统一走 ChannelPage（无独立子页）。 */
 import SenseNovaPage from "./SenseNovaPage";
 
-/** 卡序(2026-11-08 恢复):Trae → WorkBuddy → MiniMax → SenseNova → CodeArts → AStudio。 */
-const CARDS = [
-  { provider: "trae", label: "Trae" },
-  { provider: "workbuddy", label: "WorkBuddy" },
-  { provider: "minimax", label: "MiniMax" },
-  { provider: "sensenova", label: "SenseNova" },
-  { provider: "codearts", label: "CodeArts" },
-  // ⚠️ 2026-12-12:尾部追加 AStudio,沿用新渠道不打乱老渠道肌肉记忆的惯例。
-  { provider: "astudio", label: "AStudio" },
-] as const;
-
 /**
- * 原生渠道 id 集合 —— 用来把后端 `channelOverview` 里的**插件渠道**卡认出来。
- *
- * ⚠️ 2026-12-13 L1:插件渠道(magpie plugin 协议)的 provider id 是运行期才知道的,
- * 后端按 `registry.listProvidersByProtocol("plugin")` 枚举出来 —— 不在前端写死。
- * 判据就是「不在原生清单里」。
+ * 常用渠道的展示顺序(2027-01-01 用户定案「移除原生渠道,全部插件」):
+ * 只决定排位,**不决定可见性** —— 所有渠道统一按插件渠道口径渲染,
+ * 0 凭据也出卡(展开后的「接入账号」是登录入口)。其余插件渠道按后端顺序追加。
  */
-const NATIVE_PROVIDER_IDS = new Set<string>(CARDS.map((c) => c.provider));
+const PREFERRED_ORDER = [
+  "trae",
+  "workbuddy",
+  "minimax",
+  "sensenova",
+  "codearts",
+  "astudio",
+] as const;
 
 /**
  * epoch 毫秒 → 卡头用的**紧凑**到期时间(2026-11-07 用户定案)。
@@ -390,37 +384,23 @@ export default function ChannelsPage(): React.JSX.Element {
    * (宁可短暂空白,也不要闪出 5 张空卡再消失)。
    * 全部渠道都没凭据时,下面有专门的空态文案。
    */
-  const visibleCards = React.useMemo(
-    () =>
-      ov === null
-        ? []
-        : CARDS.filter((spec) => isChannelCardVisible(cardById.get(spec.provider))),
-    [ov, cardById],
-  );
-
   /**
-   * 插件渠道卡(2026-12-13 L1)—— 后端按 plugin 协议枚举出来的,排在原生渠道之后。
-   *
-   * ⚠️ 可见性判据与原生渠道**不同**:原生渠道「没凭据 = 对用户不存在」,
-   * 但插件渠道的账号正是靠展开后的「接入账号」区接进来的 —— 一条凭据都没有时
-   * 恰恰最需要看到这张卡,否则用户永远走不到接入入口。所以判据 = **后端出了这张卡**
-   * (= 有 provider 行 = 插件已配置并加载)。
+   * 全插件渠道统一渲染(2027-01-01 用户定案「移除原生渠道,全部插件」):
+   * 后端 `channelOverview` 已去重并把所有卡标 `plugin:true`,前端不再分两套判据 ——
+   * 按 `isChannelCardVisible` 过滤(插件渠道只看 enabled、不看凭据数),
+   * 再按 `PREFERRED_ORDER` 把常用渠道排前面,其余按后端顺序追加。
    */
-  const pluginCards = React.useMemo(() => {
+  const allCards = React.useMemo(() => {
     if (ov === null) return [];
+    const rank = (provider: string): number => {
+      const i = PREFERRED_ORDER.indexOf(provider as (typeof PREFERRED_ORDER)[number]);
+      return i < 0 ? PREFERRED_ORDER.length : i;
+    };
     return (ov.cards ?? [])
-      .filter((c) => !NATIVE_PROVIDER_IDS.has(c.provider))
-      .map((c) => ({ provider: c.provider, label: c.label }));
+      .filter((c) => isChannelCardVisible(c))
+      .map((c) => ({ provider: c.provider, label: c.label, plugin: true }))
+      .sort((a, b) => rank(a.provider) - rank(b.provider));
   }, [ov]);
-
-  /** 渲染顺序:原生渠道在前(肌肉记忆),插件渠道在后(任务书定案)。 */
-  const allCards = React.useMemo(
-    () => [
-      ...visibleCards.map((spec) => ({ provider: spec.provider, label: spec.label, plugin: false })),
-      ...pluginCards.map((spec) => ({ provider: spec.provider, label: spec.label, plugin: true })),
-    ],
-    [visibleCards, pluginCards],
-  );
 
   return (
     <section className="channels-page">

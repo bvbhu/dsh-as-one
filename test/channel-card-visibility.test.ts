@@ -26,6 +26,12 @@ describe("isChannelCardVisible(渠道页卡片可见性)", () => {
     expect(isChannelCardVisible({ enabled: false, accounts: [] })).toBe(false);
   });
 
+  it("已插件化的渠道即使 0 凭据也显示(接入账号入口不能被藏掉)", () => {
+    expect(isChannelCardVisible({ enabled: true, accounts: [], plugin: true })).toBe(true);
+    expect(isChannelCardVisible({ enabled: false, accounts: [], plugin: true })).toBe(false);
+    expect(isChannelCardVisible({ enabled: true, accounts, plugin: true })).toBe(true);
+  });
+
   it("首帧没有卡片数据 → 不显示(宁可空白,也别闪出空卡)", () => {
     expect(isChannelCardVisible(undefined)).toBe(false);
   });
