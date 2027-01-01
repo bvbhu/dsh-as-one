@@ -71,6 +71,36 @@ describe("setupAsOne", () => {
     rt.dispose();
   });
 
+  it("模型清单写库后 syncRegistry 通知 notifyModelsUpdated('as-one')（2027-01-01 自动刷新修复）", async () => {
+    const dir = makeTmpDir();
+    const dbPath = join(dir, "as-one.db");
+    const seed = openDatabase(dbPath);
+    seed.provider.insert({ id: "stub", base_url: "http://127.0.0.1:9", protocol: "openai", env_prefix: null });
+    seed.realModel.set({
+      provider: "stub",
+      model: "m1",
+      name: null,
+      supports_vision: 0,
+      max_input_tokens: null,
+      max_output_tokens: null,
+      hidden: 0,
+      concurrency: 1,
+    });
+    seed.close();
+
+    const rt = await setupAsOne({ dbPath, env: {} });
+    const notified: string[] = [];
+    rt.notifyModelsUpdated = (provider) => { notified.push(provider); };
+    const panel = createPanelMethods(rt, { gatewayPort: 4000 });
+
+    const res = await panel.setModelExposure("stub", "m1", false);
+    expect(res.ok).toBe(true);
+    // 面板写库路径统一汇合到 syncRegistry，由此向宿主发 llm/models-updated。
+    expect(notified).toEqual(["as-one"]);
+
+    rt.dispose();
+  });
+
   it("带 stub 提供方(表播种)+ dummy 凭据时能构造出链(不上网)", async () => {
     const dir = makeTmpDir();
     const dbPath = join(dir, "as-one.db");

@@ -177,6 +177,23 @@ describe("mergeCatalog：非空目录删除消失旧模型", () => {
     expect(db.realModel.get("third-party", "keep")).toBeDefined();
     expect(stripped).toEqual([]);
   });
+
+  it("目录刷新只改已登记行的能力字段（无删除）也要重投影，让选择器缓存跟着刷新", () => {
+    const { ctx, stripped, synced } = makeCtx();
+    const sync = makeSync(ctx, stripped);
+    seedRealModel(db, "third-party", "keep", { max_input_tokens: null });
+
+    sync.mergeCatalog(
+      "third-party",
+      [entry("keep", { context_window: 200000 })],
+      BASE_URL,
+      "plugin",
+    );
+
+    expect(db.realModel.get("third-party", "keep")?.max_input_tokens).toBe(200000);
+    // 真实装配里 syncRegistry 会顺带发 llm/models-updated（见 src/setup.ts 的 syncRegistry）。
+    expect(synced.count).toBe(1);
+  });
 });
 
 describe("插件回落原生：两路合并后再 diff", () => {

@@ -904,13 +904,36 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
   //    scheduler.rules 全部来自表;JSON 已退化为导入/导出格式)。
   const registry = ProviderRegistry.fromSnapshot(maskedSnapshot());
 
-  /** 把库里的最新状态重新投影进注册表(面板写库之后调用,索引即时对齐)。 */
+  /**
+   * 延迟绑定 runtime：syncRegistry 在 runtime 构造前也会被调用（setChannelLive 等），
+   * 而 notifyModelsUpdated 由 core-row 挂在 runtime 上，所以这里只持一个可变引用。
+   */
+  let runtimeRef: AsOneRuntime | undefined;
+  /**
+   * 把库里的最新状态重新投影进注册表(面板写库之后调用,索引即时对齐)。
+   *
+   * 2027-01-01 用户报「模型列表不会自动刷新，只在切换模型时刷一次」：
+   * DSH 客户端选择器只在收到 `llm/models-updated` / `llm/adapters-updated` 等宿主事件时
+   * 重拉模型目录（`dsh-client-ui-model-selection` 的 `ModelCatalogDirectory.refresh()`）。
+   * `notifyModelsUpdated` 的发射口与转发链路都在，但唯一调用点（旧 qoder 代码）在
+   * 2026-12-13 被删除后没有任何地方再调它 —— 面板勾选、聚合模型增删、渠道目录合并、
+   * 插件登录写库全都只做 `syncRegistry()`，选择器收不到通知。
+   * 而 `syncRegistry()` 是**所有**模型清单写路径的汇合点，所以在这里统一补发一次。
+   * 发射失败绝不影响写路径本身（DSH 选择器下次无关刷新仍可自愈）。
+   */
   const syncRegistry = (): void => {
     try {
       registry.refreshFromSnapshot(maskedSnapshot());
     } catch (err) {
       // 投影失败不阻断写路径:注册表停留在旧快照,scheduler.invalidate 仍会重读 db。
       console.error("[as-one] registry reprojection failed:", err);
+    }
+    try {
+      // provider 用注册名 `as-one` 的字面量同值（对齐 src/llm-adapter.ts 的 AS_ONE_PROVIDER，
+      // 不跨行 import）。
+      runtimeRef?.notifyModelsUpdated?.("as-one");
+    } catch {
+      /* 通知失败不影响写路径 */
     }
   };
 
@@ -1655,6 +1678,7 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
       db.close();
     },
   };
+  runtimeRef = runtime;
   return runtime;
 }
 

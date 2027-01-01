@@ -967,9 +967,30 @@ export function createChannelsSyncDomain(
     const rows = catalogRows.get(pid) ?? new Map<string, CatalogEntry>();
     for (const entry of entries) rows.set(entry.id, entry);
     catalogRows.set(pid, rows);
+    // 已有登记行的能力字段（视觉/上下文/思考档位）被这轮目录改动了 ——
+    // 它们进 DSH 选择器展示与网关发送口径，改完必须重投影 + 通知选择器重拉。
+    let touched = false;
     for (const entry of entries) {
       const existing = ctx.db.realModel.get(pid, entry.id);
       if (!existing) continue; // 没登记:只进目录缓存,不写库
+      const nextVision = nextSupportsVision(existing.supports_vision, entry);
+      const nextMaxIn = nextDeclaredCapability(existing.max_input_tokens, entry.context_window);
+      const nextMaxOut = nextDeclaredCapability(existing.max_output_tokens, entry.max_output);
+      const nextEfforts =
+        entry.reasoning_efforts === null
+          ? existing.supported_reasoning_efforts
+          : serializeReasoningEfforts(entry.reasoning_efforts);
+      const nextAllowsOff =
+        entry.reasoning_allows_off === null ? existing.reasoning_allows_off : entry.reasoning_allows_off;
+      if (
+        nextVision !== existing.supports_vision ||
+        nextMaxIn !== existing.max_input_tokens ||
+        nextMaxOut !== existing.max_output_tokens ||
+        nextEfforts !== existing.supported_reasoning_efforts ||
+        nextAllowsOff !== existing.reasoning_allows_off
+      ) {
+        touched = true;
+      }
       ctx.db.realModel.update({
         provider: pid,
         model: entry.id,
@@ -987,20 +1008,14 @@ export function createChannelsSyncDomain(
         //   用户从没填过(库里是 null)→ 刷新拿到 context_window / max_output
         //   就顺手填进声明,让选择器/网关立刻用得上;用户填过(非 null)→ 仍保留
         //   用户值(刷新不覆盖手改)。用 `??` 而不是无条件覆盖,正是这个语义。
-        supports_vision: nextSupportsVision(existing.supports_vision, entry),
-        max_input_tokens: nextDeclaredCapability(existing.max_input_tokens, entry.context_window),
-        max_output_tokens: nextDeclaredCapability(existing.max_output_tokens, entry.max_output),
+        supports_vision: nextVision,
+        max_input_tokens: nextMaxIn,
+        max_output_tokens: nextMaxOut,
         // 思考强度是**能力事实**:上游给了档位就覆盖(新档位立刻生效);
         // 上游这轮没给(`null` = 未知)**保留旧值** —— 表可能是用户手写/手动
         // 补进去的,刷新不该把它冲成 NULL(否则选择器和网关发送会一起消失)。
-        supported_reasoning_efforts:
-          entry.reasoning_efforts === null
-            ? existing.supported_reasoning_efforts
-            : serializeReasoningEfforts(entry.reasoning_efforts),
-        reasoning_allows_off:
-          entry.reasoning_allows_off === null
-            ? existing.reasoning_allows_off
-            : entry.reasoning_allows_off,
+        supported_reasoning_efforts: nextEfforts,
+        reasoning_allows_off: nextAllowsOff,
         });
     }
     // ⚠️ 空 entries = 「这轮没拿到有效目录」，一个都不删（用户 2026-12-16 定案第 3 条）。
@@ -1013,7 +1028,7 @@ export function createChannelsSyncDomain(
         ctx.db.realModel.delete(pid, r.model);
         rows.delete(r.model);
       }
-      if (stale.length > 0) {
+      if (stale.length > 0 || touched) {
         ctx.syncRegistry();
         try {
           ctx.scheduler.invalidate();

@@ -450,7 +450,9 @@ export function createPanelHost(rt: AsOneRuntime, options: PanelHostOptions = {}
     syncRegistry: rt.syncRegistry,
     // 模型勾选写库后通知 DSH 客户端重拉模型选择器缓存（用户 m08547 / issue #3 原因 C）。
     // 核心行把宿主 ctx.emit 挂在 runtime 上，这里窄转发；旧宿主/测试没注入时静默跳过。
-    notifyModelsUpdated: rt.notifyModelsUpdated,
+    // ⚠️ 必须**晚绑定**（每次现读 rt.notifyModelsUpdated）：核心行是在 setupAsOne 返回之后
+    // 才把发射口挂到 runtime 上的，创建面板时直接拷贝函数引用会拿到 undefined。
+    notifyModelsUpdated: (provider) => rt.notifyModelsUpdated?.(provider),
     // DSH settings 服务（2026-12-31）：只在装配层注入了才带字段 —— 未注入时
     // 面板保存 `route.compact` 跳过写 compaction-basic，不报错。
     ...(options.dshSettings ? { dshSettings: options.dshSettings } : {}),
