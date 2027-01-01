@@ -1385,7 +1385,8 @@ describe("面板侧多账号（task-24）", () => {
       cookie: "sk-only",
       username: "demo",
       refresh: "refresh-only",
-      expires: 1893456000,
+      // 插件契约是毫秒（库里 expiresAt=1893456000 秒 → 快照给 1893456000000）。
+      expires: 1893456000000,
       uid: "uid-only",
       accountId: "acc-only",
       deviceId: "dev-only",

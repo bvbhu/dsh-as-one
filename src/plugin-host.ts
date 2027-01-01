@@ -270,7 +270,13 @@ function accountFromRow(row: PluginCredentialRow): Record<string, unknown> {
     cookie: secret,
     username: row.username,
     ...(row.refreshSecret ? { refresh: row.refreshSecret } : {}),
-    ...(row.expiresAt ? { expires: row.expiresAt } : {}),
+    // ⚠️ magpie 插件契约的 `expires` 是**毫秒时间戳**（社区插件直接 `expires > Date.now()`：
+    // magpie-workbuddy-turing 的 usable()/stale()、trae 的 jwtExp 回落都按 ms 比较）。
+    // 库里 credential.expires_at 是**秒**（见 core/config/credentials.ts 注释），
+    // 旧实现原样透传 ⇒ 秒值恒小于 Date.now() ⇒ 插件认为 access 永远过期、每次调用都花
+    // 一次性 refresh token 去续期（WorkBuddy 并发续期时两个请求花同一个 refresh token
+    // 会被上游 12153 吊销整条登录，且续期结果只在内存丢失时把旧 token 打废）。故此处 ×1000。
+    ...(row.expiresAt ? { expires: row.expiresAt * 1000 } : {}),
     // raw 展开在最后：登录落库的 uid/accountId/deviceId/devicePrivateKey 都在这里，
     // 插件 fromAuth() 直接读这些字段。
     ...(row.raw && typeof row.raw === "object" ? row.raw : {}),

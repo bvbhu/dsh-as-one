@@ -402,7 +402,8 @@ describe("accountOf：按 secret 从 credential 组装插件账号（2026-12-14 
     expect(account?.type).toBe("oauth");
     expect(account?.access).toBe("sk-test-access");
     expect(account?.refresh).toBe("sk-test-refresh");
-    expect(account?.expires).toBe(1_800_000_000);
+    // 插件契约是毫秒时间戳；库里 expires_at 是秒（1_800_000_000s → 1_800_000_000_000ms）。
+    expect(account?.expires).toBe(1_800_000_000_000);
     // raw 展开：deviceId / devicePrivateKey 是 trae 签名的必需字段。
     expect(account?.deviceId).toBe("dev-1");
     expect(account?.devicePrivateKey).toBe("pk-1");

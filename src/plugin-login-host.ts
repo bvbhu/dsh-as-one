@@ -596,7 +596,10 @@ export function createPluginLoginHost(deps: PluginLoginHostDeps): PluginLoginHos
         // 不然根本分不出哪条凭据在被使用。
         username: row.username,
         ...(row.refreshSecret ? { refresh: row.refreshSecret } : {}),
-        ...(row.expiresAt ? { expires: row.expiresAt } : {}),
+        // ⚠️ 与 src/plugin-host.ts 的 accountFromRow 同口径：插件契约 `expires` 是毫秒，
+        // 库里 expires_at 是秒 ⇒ ×1000（否则插件把 access 当已过期，每次 usage/chat 都
+        // 消费一次性 refresh token；WorkBuddy 的刷新令牌被并发花掉或丢失即整号被吊销）。
+        ...(row.expiresAt ? { expires: row.expiresAt * 1000 } : {}),
         ...(row.raw && typeof row.raw === "object" ? (row.raw as Record<string, unknown>) : {}),
       };
     } catch {
