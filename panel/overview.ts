@@ -1000,7 +1000,7 @@ function validateSettingWrites(
       writes.push({ key: spec.key, value: String(num) });
       continue;
     }
-    if (spec.kind === "json") {
+    if (spec.kind === "checks" || spec.kind === "json") {
       let parsed: unknown;
       // 表单送来的是 textarea 文本,但结构化值(list/dict)也照收 ——
       // 直接调 API 的脚本天然想发对象,而 `String({...})` 拿去 JSON.parse 必炸。
@@ -1014,6 +1014,26 @@ function validateSettingWrites(
             error: `${spec.key} 不是合法 JSON:${exc instanceof Error ? exc.message : String(exc)}`,
           };
         }
+      }
+      // `checks`（2027-01-01 用户定案「搜索 API 的启用改为复选框」）：值仍是
+      // **JSON 数组字符串**（引擎侧读法不变），但只接受 options 里列出的候选 ——
+      // 复选框组不接受手填杂项，写进去的引擎 id 也认不得。
+      if (spec.kind === "checks") {
+        if (!Array.isArray(parsed)) {
+          return { error: `${spec.key} 必须是候选值组成的数组` };
+        }
+        const allowed = new Set((spec.options ?? []).map((o) => o.value));
+        const picked: string[] = [];
+        for (const item of parsed) {
+          const value = typeof item === "string" ? item.trim() : "";
+          if (value === "") continue;
+          if (!allowed.has(value)) {
+            return { error: `${spec.key} 含未知候选：${value}` };
+          }
+          if (!picked.includes(value)) picked.push(value);
+        }
+        writes.push({ key: spec.key, value: JSON.stringify(picked) });
+        continue;
       }
       if (spec.key.startsWith("scheduler.rules_p")) {
         const bad = validateRulesArray(parsed, spec.key);
@@ -1947,6 +1967,7 @@ function validateSettingWrites(
         ...(f.many === undefined ? {} : { many: f.many }),
         ...(f.help === undefined ? {} : { help: f.help }),
         ...(f.hidden === undefined || !f.hidden ? {} : { hidden: f.hidden }),
+        ...(f.advanced === undefined || !f.advanced ? {} : { advanced: f.advanced }),
       }));
       return {
         sections,

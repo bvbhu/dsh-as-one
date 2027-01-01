@@ -54,16 +54,20 @@ import type { CatalogModel, ModelProvider } from "../../api";
 import { ProviderRetryCooldown } from "../../components/ProviderRetryCooldown";
 
 /**
- * 没有「聊天模型目录」的协议。
+ * 没有「聊天模型目录」的协议 —— 只禁「获取可用模型」的目录拉取,手填模型仍允许。
  *
- * `anthropic` 无统一 `/models` 接口(历史口径:只禁用拉取、允许手填);
- * `systemone` 是 browser_task 决策模型协议(core/config/types.ts 的
- * `isNonChatProtocol`)—— 绝不进入聊天选路,因此连「＋ 添加模型」也不给,
- * 模型名改在设置页「浏览器任务 → 决策模型」里填。
- * ⚠️ panel-ui 不 import @as-one/core(client bundle 隔离),这里与
+ * `anthropic` 无统一 `/models` 接口(历史口径:只禁用拉取、允许手填)。
+ * ⚠️ panel-ui 不 import @as-one/core(client bundle 隔离),这里与引擎那份
+ * 同口径手写一份;改引擎那份时这里要同步。
+ */
+const NON_CATALOG_PROTOCOLS: ReadonlySet<string> = new Set(["anthropic"]);
+/**
+ * 非聊天协议(System One 决策模型协议)—— 2027-01-01 用户定案:
+ * 模型 ID 在本页维护(不再在设置页填模型名),但它不进聊天选路,
+ * 因此目录区只给「模型 ID 列表」(无上下文窗口 / 视觉等聊天模型高级字段)。
+ * ⚠️ panel-ui 不 import @as-one/core(client bundle 隔离),这里与引擎那份
  * NON_CHAT_PROTOCOLS 同口径手写一份;改引擎那份时这里要同步。
  */
-const NON_CATALOG_PROTOCOLS: ReadonlySet<string> = new Set(["anthropic", "systemone"]);
 const NON_CHAT_PROTOCOLS: ReadonlySet<string> = new Set(["systemone"]);
 
 /**
@@ -737,17 +741,53 @@ export default function ProvidersPage(): React.JSX.Element {
     const hasBase = form.base_url.trim().length > 0;
     const noCatalog = NON_CATALOG_PROTOCOLS.has(form.protocol);
     const nonChat = NON_CHAT_PROTOCOLS.has(form.protocol);
-    // systemone 决策模型不进入聊天目录:隐藏整块动作,只留一句指引。
+    // ⚠️ 2027-01-01 用户定案:System One 决策 provider 的「模型目录」改成
+    // **模型 ID 列表** —— 模型 ID 在这一页维护(不再去设置页填模型名),
+    // 但它不是聊天模型:没有「获取可用模型」目录拉取,也没有上下文窗口 / 视觉
+    // 这些聊天模型高级字段(决策运行时只认模型 ID)。
     if (nonChat) {
       return (
         <div className="pv-catalogSection">
-          <span className="pv-catalogTitle">模型目录</span>
+          <span className="pv-catalogTitle">模型 ID</span>
           <div className="pv-panel">
             <p className="pv-hint">
-              System One 决策模型不登记聊天目录(不获取/不勾选模型)。
-              请在「设置 → 浏览器任务 → 决策模型」里填 provider / 模型名；
+              System One 决策模型:模型 ID 在此维护(一行一个,顺序即主备顺序);
+              决策模型在「设置 → 浏览器任务」里选 provider 与调用策略。
               Key 填在本页该 provider 的「API 密钥」框(as-one 凭据池)。
             </p>
+            {form.models.length === 0 ? (
+              <p className="pv-modelEmpty">还没有模型 ID;点「＋ 添加模型 ID」补上。</p>
+            ) : (
+              <div className="pv-modelList">
+                {form.models.map((_m, i) => (
+                  <div key={i} className="pv-modelEntry">
+                    <div className="pv-modelRow">
+                      <input
+                        className="pv-input"
+                        type="text"
+                        placeholder="模型 ID"
+                        aria-label={`模型 ID ${i + 1}`}
+                        value={form.models[i].id ?? ""}
+                        onChange={(ev) => patchModel(i, { id: ev.target.value })}
+                      />
+                      <button
+                        type="button"
+                        className="pv-iconButton pv-iconButtonDanger"
+                        aria-label={`删除模型 ID ${i + 1}`}
+                        title="从列表移除(保存后从模型表删掉这一行)"
+                        disabled={busy}
+                        onClick={() => removeModel(i)}
+                      >
+                        🗑
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <button type="button" className="pv-addModelButton" disabled={busy} onClick={addModel}>
+              ＋ 添加模型 ID
+            </button>
           </div>
         </div>
       );
@@ -978,7 +1018,8 @@ export default function ProvidersPage(): React.JSX.Element {
           <p className="pv-hint">
             System One 是 browser_task 的决策模型协议,绝不进入聊天选路。
             地址如 <code>https://token.sensenova.cn/sensenova-decision/v1</code>
-            (协议层自动拼 <code>/systemone</code>),模型名如 <code>sensenova-decision</code>;
+            (协议层自动拼 <code>/systemone</code>);
+            模型 ID 在本页「模型 ID」区维护(不再在设置页填模型名);
             Key 填在本页该 provider 的「API 密钥」框(归 as-one 凭据池)。
           </p>
         ) : null}

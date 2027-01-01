@@ -1273,7 +1273,13 @@ export interface RedactStatsView {
 
 // ─────────────────────────── 设置 ───────────────────────────
 
-export type SettingKind = "str" | "int" | "float" | "bool" | "enum" | "json";
+/**
+ * 设置项的值形态。
+ *
+ * - `checks`（2027-01-01 用户定案「搜索 API 的启用改为复选框」）：多选复选框组，
+ *   存储仍是 **JSON 数组字符串**（引擎侧读法不变），页面渲染成一排复选框。
+ */
+export type SettingKind = "str" | "int" | "float" | "bool" | "enum" | "json" | "checks";
 
 export interface SettingSpec {
   key: string;
@@ -1299,6 +1305,11 @@ export interface SettingSpec {
   max?: number;
   help?: string;
   hidden?: boolean;
+  /**
+   * 低频字段 —— 页面收进「高级」折叠区（2027-01-01 用户定案「精简设置项」）。
+   * 仍可改可存，只是默认折叠。
+   */
+  advanced?: boolean;
   /**
    * 展示分组覆盖。缺省时按键名前缀(`retry.x` → `retry`)推导。
    *

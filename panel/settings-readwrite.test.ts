@@ -372,6 +372,73 @@ describe("bot_setting 读写", () => {
   });
 });
 
+describe("saveSettings · 浏览器任务字段（2027-01-01 定案）", () => {
+  it("browser.engines 走 checks：只接受候选值，落库仍是 JSON 数组串", async () => {
+    const setting = makeRepo();
+    const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
+    const res = await dom.methods.saveSettings({
+      "browser.engines": JSON.stringify(["ddg-lite", "bing", "exa"]),
+    });
+    expect(res.ok).toBe(true);
+    expect(setting.rows.get("browser.engines")).toBe('["ddg-lite","bing","exa"]');
+  });
+
+  it("browser.engines 含未知候选 → 拒绝落库（复选框组不接受手填杂项）", async () => {
+    const setting = makeRepo();
+    const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
+    const res = await dom.methods.saveSettings({
+      "browser.engines": JSON.stringify(["ddg-lite", "not-an-engine"]),
+    });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("not-an-engine");
+    expect(setting.rows.has("browser.engines")).toBe(false);
+  });
+
+  it("browser.engines 不是数组 → 拒绝落库", async () => {
+    const setting = makeRepo();
+    const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
+    const res = await dom.methods.saveSettings({ "browser.engines": JSON.stringify("ddg-lite") });
+    expect(res.ok).toBe(false);
+    expect(res.message).toContain("必须是候选值组成的数组");
+  });
+
+  it("browser.imageEngines 同样走 checks（候选白名单）", async () => {
+    const setting = makeRepo();
+    const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
+    const ok = await dom.methods.saveSettings({
+      "browser.imageEngines": JSON.stringify(["saucenao", "lens"]),
+    });
+    expect(ok.ok).toBe(true);
+    expect(setting.rows.get("browser.imageEngines")).toBe('["saucenao","lens"]');
+    const bad = await dom.methods.saveSettings({
+      "browser.imageEngines": JSON.stringify(["saucenao", "nope"]),
+    });
+    expect(bad.ok).toBe(false);
+  });
+
+  it("browser.decision.strategy 走 enum：非法值被拒（ordered / round-robin / random）", async () => {
+    const setting = makeRepo();
+    const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
+    for (const strategy of ["ordered", "round-robin", "random"]) {
+      const res = await dom.methods.saveSettings({ "browser.decision.strategy": strategy });
+      expect(res.ok).toBe(true);
+      expect(setting.rows.get("browser.decision.strategy")).toBe(strategy);
+    }
+    const bad = await dom.methods.saveSettings({ "browser.decision.strategy": "banana" });
+    expect(bad.ok).toBe(false);
+    expect(setting.rows.get("browser.decision.strategy")).toBe("random");
+  });
+
+  it("browser.decision.provider 存 provider id（设置页下拉选出的值）", async () => {
+    const setting = makeRepo();
+    const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
+    const res = await dom.methods.saveSettings({ "browser.decision.provider": "sensenova-decision" });
+    expect(res.ok).toBe(true);
+    expect(setting.rows.get("browser.decision.provider")).toBe("sensenova-decision");
+  });
+});
+
+
 describe("saveSettings · route.compact 写 DSH compaction-basic（2026-12-31 定案）", () => {
   type MutateCall = { ns: string; ops: Array<{ op: string; path: string[]; value?: unknown }> };
 

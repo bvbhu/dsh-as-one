@@ -40,10 +40,6 @@ import {
   type LogicalMember,
   type StrategyKey,
 } from "../../components/LogicalModelEditor";
-import {
-  mergeLogicalCatalog,
-  systemOneProvidersOf,
-} from "../../components/logical-model-systemone";
 
 /** 策略键 → 中文名(labelOf 同款;未知键原样显示)。 */
 function labelOf(key: string): string {
@@ -103,13 +99,9 @@ export function LogicalModelsPage(): React.JSX.Element {
   const [tierPositions, setTierPositions] = React.useState<Map<string, string>>(new Map());
   /** 编辑器档位候选(部署行:provider/model —— 原页面的 deployments 目录)。 */
   const [catalog, setCatalog] = React.useState<Array<{ provider: string; model: string }>>([]);
-  /**
-   * System One 决策模型 provider（protocol === "systemone"）。
-   * 2026-12-31 定案：决策模型也要能作为一个「聚合模型」的成员，由 browser_task
-   * 按成员顺序/冷却选路；这些 provider 不进部署目录（realModelMap 过滤非聊天协议），
-   * 故单独从 getModelProviders() 取，模型名在编辑器里手动填（预置给默认值）。
-   */
-  const [systemOneProviders, setSystemOneProviders] = React.useState<string[]>([]);
+  // 2027-01-01 用户定案：决策模型**不作为聚合模型** —— System One 决策 provider
+  // 不再进聚合模型编辑器（候选只来自部署目录 = 已登记的聊天真实模型）；
+  // 决策模型 ID 在「其他供应商」页维护，设置页只选 provider + 调用策略。
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -130,18 +122,14 @@ export function LogicalModelsPage(): React.JSX.Element {
 
   async function load(): Promise<void> {
     try {
-      const [lm, dep, providers] = await Promise.all([
+      const [lm, dep] = await Promise.all([
         rendererApi.getLogicalModels(),
         rendererApi.getDeployments(),
-        // 旧宿主/旧面板可能没有该方法：失败时视为没有 System One 候选，不影响原目录。
-        rendererApi.getModelProviders().catch(() => []),
       ]);
       setGroups(lm);
-      setCatalog(mergeLogicalCatalog(
-        (dep.deployments ?? []).map((d) => ({ provider: d.provider, model: d.model })),
-        providers,
-      ));
-      setSystemOneProviders(systemOneProvidersOf(providers));
+      // 候选目录 = 部署目录（已登记的聊天真实模型）；2027-01-01 起不再并入
+      // System One 决策候选（决策模型不作为聚合模型）。
+      setCatalog((dep.deployments ?? []).map((d) => ({ provider: d.provider, model: d.model })));
       setError("");
     } catch (e) {
       setError(msg(e));
@@ -352,7 +340,6 @@ export function LogicalModelsPage(): React.JSX.Element {
                 <LogicalModelEditor
                   creating={false}
                   catalog={catalog}
-                  freeModelProviders={systemOneProviders}
                   busy={busy}
                   name={editingName}
                   displayName={formDisplayName}
@@ -395,7 +382,6 @@ export function LogicalModelsPage(): React.JSX.Element {
             <LogicalModelEditor
               creating={true}
               catalog={catalog}
-              freeModelProviders={systemOneProviders}
               busy={busy}
               name={editingName}
               displayName={formDisplayName}

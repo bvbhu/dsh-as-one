@@ -2175,6 +2175,39 @@ body {
 .setting-check .checkInput {
   accent-color: var(--ok);
 }
+
+/* 多选复选框组（kind:"checks"，2027-01-01 用户定案「搜索 API 的启用改为复选框」）。
+ * 一行放不下就换行 —— 十个搜索引擎名挤在一行会溢出右侧控件列。 */
+.setting-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+
+/* 高级折叠（2027-01-01 用户定案「精简设置项」）：低频项默认收起。 */
+.setting-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--text-soft);
+  font-size: 13px;
+  list-style: none;
+}
+.setting-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.setting-advanced > summary::before {
+  content: "▸";
+  color: var(--text-soft);
+}
+.setting-advanced[open] > summary::before {
+  content: "▾";
+}
+.setting-advanced[open] > summary {
+  margin-bottom: 10px;
+}
 .setting-json {
   box-sizing: border-box;
   height: auto;

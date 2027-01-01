@@ -25,12 +25,26 @@ interface ProviderRow {
   env_prefix: string | null;
 }
 
+/** real_model 行夹具（systemone 的模型 ID 回显用）。 */
+interface RealModelFake {
+  provider: string;
+  model: string;
+  name: string | null;
+  supports_vision: number;
+  max_input_tokens: number | null;
+  max_output_tokens: number | null;
+  hidden: number;
+  concurrency: number;
+}
+
 function harness(input: {
   registry: ProviderRow[];
   db: ProviderRow[];
+  realModels?: RealModelFake[];
 }): ReturnType<typeof createModelsDomain> {
   const reg = new Map(input.registry.map((p) => [p.id, p]));
   const rows = new Map(input.db.map((p) => [p.id, p]));
+  const realModels = input.realModels ?? [];
 
   const ctx = {
     db: {
@@ -42,7 +56,12 @@ function harness(input: {
         list: () => [...rows.values()],
       },
       credential: { list: () => [], get: () => null },
-      realModel: { list: () => [], listByProvider: () => [], get: () => null, delete: () => undefined },
+      realModel: {
+        list: () => realModels,
+        listByProvider: (provider: string) => realModels.filter((r) => r.provider === provider),
+        get: () => null,
+        delete: () => undefined,
+      },
       logicalModel: { list: () => [], get: () => null },
     },
     registry: {
@@ -110,6 +129,51 @@ describe("getModelProviders：兼容供应商页收录所有兼容 endpoint 协�
 
     const out = await domain.methods.getModelProviders();
     expect(out.map((p) => p.id).sort()).toEqual(["claude", "gpt5"]);
+  });
+
+  it("systemone provider 的模型 ID 从 real_model 直读回显（2027-01-01：模型 ID 在兼容供应商页维护）", async () => {
+    // realModelMapOf 过滤非聊天协议 ⇒ 聊天视图里没有 systemone；
+    // 供应商页要显示用户在该 provider 下登记的模型 ID，只能直读 real_model。
+    const domain = harness({
+      registry: [row("sensenova-decision", "systemone")],
+      db: [row("sensenova-decision", "systemone")],
+      realModels: [
+        {
+          provider: "sensenova-decision",
+          model: "sensenova-decision",
+          name: null,
+          supports_vision: 0,
+          max_input_tokens: null,
+          max_output_tokens: null,
+          hidden: 0,
+          concurrency: 1,
+        },
+        {
+          provider: "sensenova-decision",
+          model: "jev-latest",
+          name: "JEV",
+          supports_vision: 0,
+          max_input_tokens: null,
+          max_output_tokens: null,
+          hidden: 0,
+          concurrency: 1,
+        },
+      ],
+    });
+
+    const out = await domain.methods.getModelProviders();
+    const p = out.find((x) => x.id === "sensenova-decision");
+    expect(p).toBeDefined();
+    expect(p!.models.map((m) => m.id).sort()).toEqual([
+      "sensenova-decision/jev-latest",
+      "sensenova-decision/sensenova-decision",
+    ]);
+    // 决策模型不是聊天模型：视觉/窗口/输出上限一律 null（页面不展示这些字段）。
+    expect(p!.models[0]!.vision).toBe(false);
+    expect(p!.models[0]!.context_window).toBeNull();
+    expect(p!.models[0]!.max_output).toBeNull();
+    // 已登记 id 清单同步含它们。
+    expect(p!.deployed_models).toContain("sensenova-decision/sensenova-decision");
   });
 
   it("systemone 决策 provider 入列（可创建/编辑），plugin/channel 仍排除", async () => {

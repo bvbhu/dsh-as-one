@@ -304,8 +304,8 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         // 同一个档位出现 3 遍,`order` 也就不再是成员优先级。
         const deployments: LogicalDeployment[] = [];
         members.forEach((member, order) => {
-          // ⚠️ systemone 等非聊天协议成员没有 modelView（realModelMapOf 过滤非聊天协议）——
-          // 下方一律可选链兜底，不能假设 mv 存在（2026-12-31 决策聚合模型）。
+          // ⚠️ 一律可选链兜底，不能假设 mv 存在（聚合模型成员必须是已登记的聊天
+          // 真实模型，modelViewOf 命中才有值；历史数据里若有非聊天成员也不崩）。
           const mv = deps.modelViewOf(member.provider, member.model);
           const accounts = deps.accountsWithKeySync(member.provider).map((a) => {
             const depId = endpointIdOf(member.provider, member.model, a.username);
@@ -401,13 +401,6 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
       const dangling: string[] = [];
       for (const m of members) {
         if (deps.modelViewOf(m.provider, m.model)) continue;
-        // 2026-12-31 用户定案「决策模型也需要一个聚合模型」：System One 决策模型
-        // 协议（systemone）不进聊天模型视图（realModelMapOf 过滤非聊天协议），
-        // 因此不能依赖 modelViewOf；这里对非聊天协议 provider 放宽，允许其
-        // provider/model 作为聚合模型成员（决策选路只认这些成员），
-        // 聊天协议仍必须已登记 real_model 行。
-        const protocol = ctx.registry.getProvider(m.provider)?.protocol ?? ctx.db.provider.get(m.provider)?.protocol;
-        if (isNonChatProtocol(protocol)) continue;
         dangling.push(`${m.provider}/${m.model}`);
       }
       if (dangling.length > 0) {
@@ -781,30 +774,59 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         // 供应商页的模型表里（2026-12-11 用户报「渠道子组件未开启，模型仍在
         // 列表中」）。与 `panel.ts` 的 realModelMap 注入点同一口径。
         const rmap = realModelMapOf(ctx.registry, ctx.db, id, ctx.isChannelEnabled);
-        const models: CatalogModel[] = [...rmap.values()]
-          .sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0))
-          .map((mv) => ({
-            id: `${id}/${mv.model}`,
-            name: mv.name ?? mv.model,
-            exposed: true, // 在表里 ⇒ 一律勾着
-            hidden: mv.hidden,
-            listed: true,
-            available: true,
-            vision: mv.supportsVision,
-            context_window: mv.maxInputTokens,
-            max_output: mv.maxOutputTokens,
-            rate: null,
-            registered: true,
-            callable: true,
-            origin: "router",
-            endpoints: accountsCount,
-            usable_endpoints: usableCount,
-            default_vision: null,
-            default_context: null,
-            default_output: null,
-            supported_reasoning_efforts: mv.supportedReasoningEfforts,
-            reasoning_allows_off: mv.reasoningAllowsOff,
-          }));
+        // ⚠️ 2027-01-01 用户定案：System One 决策 provider 的**模型 ID 列表**
+        // 直接从 `real_model` 表读 —— `realModelMapOf` 过滤非聊天协议
+        // （systemone），聊天视图里根本没有它们，供应商页保存后会显示成「没模型」。
+        // 决策模型不走聊天选路，但模型 ID 要在这里维护（决策运行时按它选路）。
+        const protocol = pdef?.protocol ?? drow?.protocol ?? "openai";
+        const models: CatalogModel[] = isNonChatProtocol(protocol)
+          ? ctx.db.realModel.listByProvider(id).map((row) => ({
+              id: `${id}/${row.model}`,
+              name: row.name ?? row.model,
+              exposed: true, // 在表里 ⇒ 一律勾着
+              hidden: row.hidden !== 0,
+              listed: true,
+              available: true,
+              // 决策模型不是聊天模型：视觉/上下文/输出上限对它无意义，一律 null。
+              vision: false,
+              context_window: null,
+              max_output: null,
+              rate: null,
+              registered: true,
+              callable: true,
+              origin: "router",
+              endpoints: accountsCount,
+              usable_endpoints: usableCount,
+              default_vision: null,
+              default_context: null,
+              default_output: null,
+              supported_reasoning_efforts: null,
+              reasoning_allows_off: null,
+            }))
+          : [...rmap.values()]
+              .sort((a, b) => (a.model < b.model ? -1 : a.model > b.model ? 1 : 0))
+              .map((mv) => ({
+                id: `${id}/${mv.model}`,
+                name: mv.name ?? mv.model,
+                exposed: true, // 在表里 ⇒ 一律勾着
+                hidden: mv.hidden,
+                listed: true,
+                available: true,
+                vision: mv.supportsVision,
+                context_window: mv.maxInputTokens,
+                max_output: mv.maxOutputTokens,
+                rate: null,
+                registered: true,
+                callable: true,
+                origin: "router",
+                endpoints: accountsCount,
+                usable_endpoints: usableCount,
+                default_vision: null,
+                default_context: null,
+                default_output: null,
+                supported_reasoning_efforts: mv.supportedReasoningEfforts,
+                reasoning_allows_off: mv.reasoningAllowsOff,
+              }));
         // 已登记 / 列入 /v1/models 两个 id 清单(`deployed` / `listed`)。
         const registeredIds = models.filter((m) => m.registered).map((m) => m.id).sort();
         const listedIds = models
@@ -814,7 +836,7 @@ export function createModelsDomain(ctx: PanelContext, deps: ModelsDomainDeps): M
         out.push({
           id,
           base_url: pdef?.baseUrl ?? drow?.base_url ?? null,
-          protocol: pdef?.protocol ?? drow?.protocol ?? "openai",
+          protocol,
           credential_provider: id,
           // 凭据已入库(credential 表)—— 不再暴露文件路径。
           credential_file: null,

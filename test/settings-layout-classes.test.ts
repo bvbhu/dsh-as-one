@@ -18,6 +18,8 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { SETTING_FIELDS } from "../panel/constants.js";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const panelTs = readFileSync(join(here, "..", "panel-ui", "pages", "SettingsPanel.tsx"), "utf8");
 const apiTs = readFileSync(join(here, "..", "panel-ui", "api.ts"), "utf8");
@@ -1169,29 +1171,141 @@ describe("设置页长标签卡片布局类", () => {
     expect(detailsMd).not.toContain("route.session_title");
   });
 
-  it("浏览器任务 P4 面板入口（2026-12-31）：System One 下拉 + 决策模型分组 + 凭据归属", () => {
-    // ① 兼容供应商页:协议下拉含 System One;非聊天协议不与聊天目录交互。
+  it("浏览器任务字段无遗漏：每个 browser.* 键都落在「主卡 / 高级 / 隐藏」之一（2027-01-01）", () => {
+    // 静默死开关的防线：浏览器任务 tab 改成三张卡 + 高级折叠后，任何新加的
+    // browser.* 键若既不在主卡、也没标 advanced/hidden，就会**在页面上消失**
+    // （字段登记了却改不到）。这里直接读 SETTING_FIELDS 真实对象判断。
+    const PRIMARY = new Set([
+      // 决策模型卡
+      "browser.decision.provider",
+      "browser.decision.strategy",
+      "browser.decision.timeoutMs",
+      "browser.observationMode",
+      // 运行与安全卡
+      "browser.maxSteps",
+      "browser.maxDurationMs",
+      "browser.allowRiskyActions",
+      "browser.maxDecisionCalls",
+      "browser.checkTimeoutMs",
+      // 搜索与抓取卡
+      "browser.takeoverSearch",
+      "browser.takeoverFetch",
+      "browser.engines",
+      "browser.deepseek.enabled",
+      "browser.imageEngines",
+    ]);
+    const browserFields = SETTING_FIELDS.filter((f) => f.key.startsWith("browser."));
+    expect(browserFields.length).toBeGreaterThan(30);
+    for (const f of browserFields) {
+      const ok = f.hidden === true || f.advanced === true || PRIMARY.has(f.key);
+      expect(
+        ok,
+        `browser 键 ${f.key} 既没进主卡、也没标 advanced/hidden —— 页面会看不到它`,
+      ).toBe(true);
+    }
+    // 反向：主卡集合里的键都必须真实存在（防止改名后卡片里出现空行）。
+    for (const key of PRIMARY) {
+      expect(
+        browserFields.some((f) => f.key === key),
+        `主卡引用了不存在的键 ${key}`,
+      ).toBe(true);
+    }
+    // 决策段的键只能在 decision 段；其余在 browser 段（否则卡片会空）。
+    // ⚠️ `browser.observationMode` 按前缀是 browser.*，但**段名**是 browser.decision
+    // （它属于决策模型卡，不属于 browser 段）—— 按段名判，不按前缀判。
+    // hidden 的兼容字段（preset / endpoint / model / keyRef）也在 decision 段，
+    // 但页面不显示（hidden），所以不进「主字段」集合。
+    const DECISION_MAIN = new Set([
+      "browser.decision.provider",
+      "browser.decision.strategy",
+      "browser.decision.timeoutMs",
+      "browser.observationMode",
+    ]);
+    for (const f of browserFields) {
+      if (f.section === "browser.decision") {
+        if (f.hidden === true) continue; // 兼容保留的隐藏字段
+        expect(
+          DECISION_MAIN.has(f.key),
+          `${f.key} 放在决策卡但不在决策卡主字段里`,
+        ).toBe(true);
+      } else {
+        expect(f.section, `${f.key} 的段名`).toBe("browser");
+      }
+    }
+  });
+
+  it("浏览器任务面板（2027-01-01 重设计）：System One 模型 ID 在供应商页 + 设置页三卡 + 复选框", () => {
+    // ① 兼容供应商页:协议下拉含 System One;非聊天协议改「模型 ID 列表」。
     expect(providersPageTs).toContain('<option value="systemone">System One</option>');
-    expect(providersPageTs).toContain('new Set(["anthropic", "systemone"])');
+    // 拉取闸门只留 anthropic(systemone 有模型 ID 列表,但不拉目录)。
+    expect(providersPageTs).toContain('const NON_CATALOG_PROTOCOLS: ReadonlySet<string> = new Set(["anthropic"]);');
+    expect(providersPageTs).toContain('const NON_CHAT_PROTOCOLS: ReadonlySet<string> = new Set(["systemone"]);');
     expect(providersPageTs).toContain("if (NON_CATALOG_PROTOCOLS.has(form.protocol)) return;");
-    expect(providersPageTs).toContain("System One 决策模型不登记聊天目录");
-    // ② 设置页:二级导航 + 两个 browser section 按既有 sectionCard 机制渲染。
+    // 模型 ID 列表:标题「模型 ID」+ 添加按钮 + 不再提示去设置页填模型名。
+    expect(providersPageTs).toContain("<span className=\"pv-catalogTitle\">模型 ID</span>");
+    expect(providersPageTs).toContain("＋ 添加模型 ID");
+    expect(providersPageTs).toContain("模型 ID 在本页「模型 ID」区维护");
+    expect(providersPageTs).not.toContain("请在「设置 → 浏览器任务 → 决策模型」里填 provider / 模型名");
+    // ② 设置页:三张卡(决策模型 / 运行与安全 / 搜索与抓取)+ 高级折叠。
     expect(panelTs).toContain('{ key: "browser", label: "浏览器任务" }');
-    expect(panelTs).toContain('"browser.decision": {');
-    expect(panelTs).toContain('sectionCard("browser.decision")');
-    expect(panelTs).toContain('sectionCard("browser")');
+    expect(panelTs).toContain("function browserDecisionCard()");
+    expect(panelTs).toContain("function browserRunCard()");
+    expect(panelTs).toContain("function browserSearchCard()");
+    expect(panelTs).toContain("function browserAdvancedCard()");
+    expect(panelTs).toContain("{browserDecisionCard()}");
+    expect(panelTs).toContain("{browserRunCard()}");
+    expect(panelTs).toContain("{browserSearchCard()}");
+    expect(panelTs).toContain("{browserAdvancedCard()}");
+    // provider 下拉来自 getModelProviders() 过滤 protocol=systemone(不新增面板方法)。
+    expect(panelTs).toContain("rendererApi.getModelProviders()");
+    expect(panelTs).toContain('p.protocol === "systemone"');
+    // 调用策略下拉 + 模型 ID 只读列表。
+    expect(panelTs).toContain('specOf("browser.decision.strategy")');
+    expect(panelTs).toContain("selectedSystemOneProvider");
+    // 复选框组渲染(kind=checks)+ 存储仍是 JSON 数组串。
+    expect(panelTs).toContain('kind === "checks"');
+    expect(panelTs).toContain("parseChecksValue");
+    expect(panelTs).toContain("serializeChecks");
     // 导语说清决策模型 Key 归属 as-one provider 凭据池(不读 DSH 凭据中心)。
-    expect(panelTs).toContain("决策模型需在「其他供应商」页新建 protocol=System One 的 provider");
+    expect(panelTs).toContain("Key 填在该");
     expect(panelTs).toContain("归 as-one 凭据池");
-    // ③ 字段已由 P1 登记,面板不重复定义键;keyRef 仅兼容保留(hidden),不暴露明文 Key 框。
+    // ③ 字段:strategy 新增;logicalModel 删除;preset/endpoint/model 改 hidden。
     expect(constantsTs).toContain('key: "browser.decision.provider"');
-    expect(constantsTs).toContain('key: "browser.decision.preset"');
-    expect(constantsTs).toContain('key: "browser.decision.endpoint"');
-    expect(constantsTs).toContain('key: "browser.decision.model"');
-    expect(constantsTs).toContain('key: "browser.decision.logicalModel"');
-    expect(constantsTs).toContain('label: "决策聚合模型"');
+    expect(constantsTs).toContain('key: "browser.decision.strategy"');
+    expect(constantsTs).toContain('label: "调用策略"');
+    expect(constantsTs).not.toContain('key: "browser.decision.logicalModel"');
+    expect(constantsTs).not.toContain('label: "决策聚合模型"');
+    for (const hiddenKey of ["browser.decision.preset", "browser.decision.endpoint", "browser.decision.model"]) {
+      const at = constantsTs.indexOf(`key: "${hiddenKey}"`);
+      expect(at, `missing ${hiddenKey}`).toBeGreaterThan(-1);
+      expect(constantsTs.slice(at, at + 400)).toContain("hidden: true");
+    }
     expect(constantsTs).toContain('key: "browser.decision.timeoutMs"');
     expect(constantsTs).toContain('key: "browser.observationMode"');
+    // engines / imageEngines 改 checks + 候选清单。
+    expect(constantsTs).toContain('key: "browser.engines"');
+    expect(constantsTs).toContain('key: "browser.imageEngines"');
+    const enginesBlock = constantsTs.slice(
+      constantsTs.indexOf('key: "browser.engines"'),
+      constantsTs.indexOf('key: "browser.engines"') + 900,
+    );
+    expect(enginesBlock).toContain('kind: "checks"');
+    expect(enginesBlock).toContain('label: "DuckDuckGo Lite"');
+    expect(enginesBlock).toContain('label: "Tavily"');
+    const imageBlock = constantsTs.slice(
+      constantsTs.indexOf('key: "browser.imageEngines"'),
+      constantsTs.indexOf('key: "browser.imageEngines"') + 700,
+    );
+    expect(imageBlock).toContain('kind: "checks"');
+    expect(imageBlock).toContain('label: "SauceNAO"');
+    expect(imageBlock).toContain('label: "Google Lens"');
+    // 低频项标 advanced(页面收进折叠区)。
+    for (const advKey of ["browser.observationChars", "browser.bsk.path", "browser.imageCrop", "browser.cacheTtlHours"]) {
+      const at = constantsTs.indexOf(`key: "${advKey}"`);
+      expect(at, `missing ${advKey}`).toBeGreaterThan(-1);
+      expect(constantsTs.slice(at, at + 500)).toContain("advanced: true");
+    }
+    // keyRef 仅兼容保留(hidden),不暴露明文 Key 框。
     const keyRefBlock = constantsTs.slice(
       constantsTs.indexOf('key: "browser.decision.keyRef"'),
       constantsTs.indexOf('key: "browser.decision.keyRef"') + 260,

@@ -63,6 +63,7 @@ import type {
   CommandPanelStateRead,
   DeploymentItem,
   LogicalModelGroup,
+  ModelProvider,
   RequestLogContentMode,
   RequestLogStatus,
   SettingSpec,
@@ -97,13 +98,14 @@ const SECTION_TITLES: Record<string, { title: string }> = {
   // (「签到」段已于 2026-12-19 整体移除;trae.checkin.derived_device_id 开关
   //  又在 2026-12-20 随设备号派生机制一并移除 —— 设备号改为登录时确定。)
   // (首字优先 fast-due-first 的「fast」设置卡已随策略于 2026-12-12 整体移除。)
-  // 浏览器任务(2026-12-31,原生行 as-one-decision-model):决策模型单独一组,
-  // 其余运行/证据/bsk 在 browser 段。字段已由 P1 登记在 SETTING_FIELDS。
+  // 浏览器任务(2026-12-31,原生行 as-one-decision-model)。
+  // 2027-01-01 用户定案:决策模型单独一张卡(选 provider + 调用策略 + 模型 ID 只读),
+  // 其余拆成「运行与安全」「搜索与抓取」两张卡,低频项收进高级折叠。
   "browser.decision": {
     title: "决策模型（System One）",
   },
   browser: {
-    title: "浏览器任务 · 运行与证据",
+    title: "浏览器任务",
   },
   ui: {
     title: "界面",
@@ -695,6 +697,31 @@ function parseNotifyTargetsDisplay(raw: string): Array<{ id: string }> {
   return out;
 }
 
+/**
+ * `kind: "checks"` 的值 ↔ 勾选数组互转（2027-01-01 用户定案「搜索 API 的启用
+ * 改为复选框」）。存储仍是 JSON 数组字符串，引擎侧读法不变；这里只负责把坏值
+ * 回落成空数组（不抛错 —— 页面不该因为库里一行坏 JSON 就整个设置页打不开）。
+ */
+function parseChecksValue(raw: string): string[] {
+  const text = String(raw ?? "").trim();
+  if (text === "") return [];
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string");
+  } catch {
+    return [];
+  }
+}
+
+/** 勾选/取消一个候选项 → 新的 JSON 数组串。 */
+function serializeChecks(picked: ReadonlyArray<string>, value: string, on: boolean): string {
+  const next = new Set(picked);
+  if (on) next.add(value);
+  else next.delete(value);
+  return JSON.stringify([...next]);
+}
+
 /** 说明首行摘要（模式说明卡片态用）：取第一行、去首尾空白，超 40 字省略。 */
 function firstLineSummary(s: string): string {
   const line = s.trim().split("\n")[0]?.trim() ?? "";
@@ -721,6 +748,11 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
 
   // 聚合模型(「辅助请求路由」的候选:重路由只认 as-one 的抽象模型名)
   const [logicalModels, setLogicalModels] = React.useState<LogicalModelGroup[]>([]);
+
+  // 决策模型候选(2027-01-01 用户定案:决策模型不作为聚合模型,设置页选
+  // provider + 调用策略;模型 ID 在「其他供应商」页的 System One provider 维护)。
+  // 数据来源 = getModelProviders() 里 protocol=systemone 的那些。
+  const [systemOneProviders, setSystemOneProviders] = React.useState<ModelProvider[]>([]);
 
   // 请求日志(独立端点,不在 settings 字段契约里)
   const [reqLog, setReqLog] = React.useState<RequestLogStatus | null>(null);
@@ -798,6 +830,22 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       setErr(`读取失败:${errText(e)}`);
     } finally {
       setBusy(false);
+    }
+  }
+
+  /**
+   * 决策模型 provider 候选（2027-01-01 用户定案：决策模型不作为聚合模型，
+   * 设置页选 provider + 调用策略；模型 ID 在兼容供应商页维护）。
+   *
+   * 数据来源 = 既有面板方法 getModelProviders()（不新增面板方法 —— 面板方法集合属
+   * Ask-first）。老宿主没有该方法时静默按「没有候选」处理，不影响其余设置项。
+   */
+  async function loadSystemOneProviders(): Promise<void> {
+    try {
+      const providers = await rendererApi.getModelProviders();
+      setSystemOneProviders(providers.filter((p) => p.protocol === "systemone"));
+    } catch {
+      setSystemOneProviders([]);
     }
   }
 
@@ -1380,6 +1428,10 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
       }
       // misc 页也使用聚合模型候选，不能因首次进入时的快照而不同步。
       void loadLogicalModels();
+    } else if (activeTab === "browser") {
+      // 决策模型 provider 候选：兼容供应商页里 protocol=systemone 的那些。
+      // 每次切回都重读 —— 用户可能刚在「其他供应商」页新建/删掉 provider。
+      void loadSystemOneProviders();
     } else if (activeTab === "bot") {
       if (!tabLoadedRef.current.bot) {
         tabLoadedRef.current.bot = true;
@@ -1825,6 +1877,28 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           options={(spec.options ?? []).map((opt) => ({ value: opt.value, label: opt.label }))}
           onChange={(next) => setValue(section, spec, next)}
         />
+      );
+    } else if (kind === "checks") {
+      // 2027-01-01 用户定案「搜索 API 的启用改为复选框」：多选复选框组。
+      // 存储仍是 JSON 数组字符串（引擎侧读法不变），这里只做「勾选 ↔ 数组」。
+      const picked = parseChecksValue(value);
+      control = (
+        <div className="setting-checks">
+          {(spec.options ?? []).map((opt) => (
+            <label key={opt.value} className="setting-check">
+              <input
+                type="checkbox"
+                className="checkInput"
+                checked={picked.includes(opt.value)}
+                disabled={busy}
+                onChange={(ev) =>
+                  setValue(section, spec, serializeChecks(picked, opt.value, ev.target.checked))
+                }
+              />
+              {opt.label}
+            </label>
+          ))}
+        </div>
       );
     } else if (kind === "json") {
       control = (
@@ -2545,7 +2619,7 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
    *  ⚠️ 2026-12-19「签到」段已移除;2026-12-20 设备号派生开关也随派生机制一并移除
    *  (设备号在登录时确定:客户端导入或独立授权)。 */
   function sectionCard(
-    section: "gateway" | "external_refresh" | "retry" | "browser.decision" | "browser" | "ui",
+    section: "gateway" | "external_refresh" | "retry" | "ui",
   ): React.JSX.Element | null {
     const specs = specsOf(section);
     if (specs.length === 0) return null;
@@ -2579,17 +2653,9 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
         </div>
       );
     } else {
-      // browser.* 的 label 自带「浏览器任务 · 」前缀,在同类卡片里重复 ——
-      // 只缩短显示文案,不改键/不改 specs,保存口径完全一致。
-      const isBrowserSection = section === "browser.decision" || section === "browser";
       body = (
         <div className="kv-grid">
-          {specs.map((s) =>
-            field(
-              section,
-              isBrowserSection ? { ...s, label: s.label.replace(/^浏览器任务 · /, "") } : s,
-            ),
-          )}
+          {specs.map((s) => field(section, s))}
         </div>
       );
     }
@@ -2601,18 +2667,197 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           </div>
           <span className="card-count-pill">{specs.length} 项</span>
         </div>
-        {section === "browser.decision" ? (
-          <p className="setting-card-intro">
-            决策模型需在「其他供应商」页新建 protocol=System One 的 provider
-            （地址如 <code>https://token.sensenova.cn/sensenova-decision/v1</code>,
-            模型名如 <code>sensenova-decision</code>）；Key 填在该 provider 的
-            「API 密钥」框（归 as-one 凭据池，不读 DSH 凭据中心）。
-          </p>
-        ) : null}
         {body}
       </section>
     );
   }
+
+  /* ── 浏览器任务 tab(2027-01-01 用户定案「重新设计 + 精简设置项」)── */
+
+  /**
+   * browser.* 的 label 自带「浏览器任务 · 」前缀 —— 在同类卡片里重复（用户
+   * 2027-01-01 定案：字段 label 去掉该前缀）。只改显示文案，不改键、不改 specs，
+   * 保存口径完全一致。
+   */
+  function browserField(section: string, spec: SettingSpec): React.JSX.Element {
+    return field(section, { ...spec, label: spec.label.replace(/^浏览器任务 · /, "") });
+  }
+
+  /** 决策模型 provider 候选：只取 protocol=systemone 的兼容供应商。 */
+  function systemOneProviderOptions(): Array<{ value: string; label: string }> {
+    return systemOneProviders.map((p) => ({
+      value: p.id,
+      label: p.id,
+    }));
+  }
+
+  /** 当前选中的 System One provider（拿它的模型 ID 列表做只读展示）。 */
+  function selectedSystemOneProvider(): ModelProvider | undefined {
+    const pid = (draft["browser.decision"]?.["browser.decision.provider"] ?? "").trim();
+    if (pid === "") return undefined;
+    return systemOneProviders.find((p) => p.id === pid);
+  }
+
+  /**
+   * 决策模型卡：provider 下拉 + 调用策略 + 超时 + 观测模式 + 模型 ID 只读列表。
+   *
+   * ⚠️ 2027-01-01 用户定案：决策模型**不作为聚合模型** —— 模型 ID 改在兼容供应商页
+   * （System One provider）维护，这里只选 provider 与调用策略；模型 ID 只读展示，
+   * 让用户知道当前会调哪几个（顺序即主备顺序）。
+   */
+  function browserDecisionCard(): React.JSX.Element | null {
+    const providerSpec = specOf("browser.decision.provider");
+    const strategySpec = specOf("browser.decision.strategy");
+    const timeoutSpec = specOf("browser.decision.timeoutMs");
+    const observationSpec = specOf("browser.observationMode");
+    if (!providerSpec || !strategySpec) return null;
+    const providerValue = draft["browser.decision"]?.["browser.decision.provider"] ?? "";
+    const options = systemOneProviderOptions();
+    // 当前值不在候选里(用户手改过 / provider 还没建)也要显示,否则下拉显示空。
+    const providerOptions =
+      providerValue !== "" && !options.some((o) => o.value === providerValue)
+        ? [{ value: providerValue, label: providerValue }, ...options]
+        : options;
+    const selected = selectedSystemOneProvider();
+    const modelIds = (selected?.models ?? []).map((m) => m.id.split("/").slice(1).join("/"));
+    return (
+      <section id="browser.decision" className="card setting-card">
+        <div className="card-head">
+          <div>
+            <h2>决策模型（System One）</h2>
+          </div>
+        </div>
+        <p className="setting-card-intro">
+          决策模型是「其他供应商」页里 protocol=System One 的 provider（地址如{" "}
+          <code>https://token.sensenova.cn/sensenova-decision/v1</code>）；Key 填在该
+          provider 的「API 密钥」框（归 as-one 凭据池，不读 DSH 凭据中心）。
+          模型 ID 在那一页维护，设置页只选 provider 与调用策略。
+        </p>
+        <div className="kv-grid">
+          <span className="k">决策模型 provider</span>
+          <span className="v">
+            <SettingsSelect
+              label="决策模型 provider"
+              value={providerValue}
+              busy={busy}
+              emptyLabel="未选择"
+              options={providerOptions}
+              onChange={(next) => setValue("browser.decision", providerSpec, next)}
+            />
+            {options.length === 0 ? (
+              <span className="field-help">
+                还没有 System One provider —— 去「其他供应商」页新建一个（协议选 System One）。
+              </span>
+            ) : providerSpec.help !== undefined && providerSpec.help !== "" ? (
+              <span className="field-help">{providerSpec.help}</span>
+            ) : null}
+          </span>
+          {browserField("browser.decision", strategySpec)}
+          {timeoutSpec ? browserField("browser.decision", timeoutSpec) : null}
+          {observationSpec ? browserField("browser.decision", observationSpec) : null}
+        </div>
+        {/* 模型 ID 只读列表：在兼容供应商页维护，这里只展示当前会调哪几个。 */}
+        <div className="kv-grid">
+          <span className="k">模型 ID</span>
+          <span className="v">
+            {modelIds.length === 0 ? (
+              <span className="field-help">
+                该 provider 还没有模型 ID —— 在「其他供应商」页的「模型 ID」区添加。
+              </span>
+            ) : (
+              <div className="setting-checks">
+                {modelIds.map((id) => (
+                  <span key={id} className="pill info">
+                    {id}
+                  </span>
+                ))}
+              </div>
+            )}
+          </span>
+        </div>
+      </section>
+    );
+  }
+
+  /**
+   * 运行与安全卡：真正要改的五项（步数 / 时长 / 高风险动作 / 决策调用预算 /
+   * 后置条件超时），其余低频项进高级折叠。
+   */
+  function browserRunCard(): React.JSX.Element | null {
+    const keys = [
+      "browser.maxSteps",
+      "browser.maxDurationMs",
+      "browser.allowRiskyActions",
+      "browser.maxDecisionCalls",
+      "browser.checkTimeoutMs",
+    ];
+    const fields = keys
+      .map((k) => specOf(k))
+      .filter((s): s is SettingSpec => s !== undefined);
+    if (fields.length === 0) return null;
+    return (
+      <section id="browser-run" className="card setting-card">
+        <div className="card-head">
+          <div>
+            <h2>运行与安全</h2>
+          </div>
+          <span className="card-count-pill">{fields.length} 项</span>
+        </div>
+        <div className="kv-grid">{fields.map((s) => browserField("browser", s))}</div>
+      </section>
+    );
+  }
+
+  /**
+   * 搜索与抓取卡：接管开关（复选框）、搜索引擎复选框组、付费兜底、图搜引擎组。
+   */
+  function browserSearchCard(): React.JSX.Element | null {
+    const takeoverSearch = specOf("browser.takeoverSearch");
+    const takeoverFetch = specOf("browser.takeoverFetch");
+    const engines = specOf("browser.engines");
+    const deepseek = specOf("browser.deepseek.enabled");
+    const imageEngines = specOf("browser.imageEngines");
+    if (!takeoverSearch || !takeoverFetch || !engines) return null;
+    return (
+      <section id="browser-search" className="card setting-card">
+        <div className="card-head">
+          <div>
+            <h2>搜索与抓取</h2>
+          </div>
+        </div>
+        <div className="kv-grid">
+          {browserField("browser", takeoverSearch)}
+          {browserField("browser", takeoverFetch)}
+          {browserField("browser", engines)}
+          {deepseek ? browserField("browser", deepseek) : null}
+          {imageEngines ? browserField("browser", imageEngines) : null}
+        </div>
+      </section>
+    );
+  }
+
+  /**
+   * 高级折叠：浏览器任务其余低频项（上限 / 超时 / bsk / 缓存 / 代理 …）。
+   *
+   * 2027-01-01 用户定案「精简设置项」：这些项仍可改可存，只是默认收起来 ——
+   * 平铺 40 项会把真正要改的三五项淹没。
+   */
+  function browserAdvancedCard(): React.JSX.Element | null {
+    const fields = specsOf("browser").filter((s) => s.advanced === true);
+    if (fields.length === 0) return null;
+    return (
+      <section id="browser-advanced" className="card setting-card">
+        <details className="setting-advanced">
+          <summary>
+            <span>高级设置</span>
+            <span className="card-count-pill">{fields.length} 项</span>
+          </summary>
+          <div className="kv-grid">{fields.map((s) => browserField("browser", s))}</div>
+        </details>
+      </section>
+    );
+  }
+
 
   /* ── 主渲染 ── */
 
@@ -2784,12 +3029,14 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
                 {sectionCard("retry")}
               </>
             ) : null}
-            {/* 浏览器任务(2026-12-31):决策模型单独一组,其余运行/证据/bsk 一组。
-                直接按 section 渲染 P1 已登记的 browser.* 字段,不重复定义键。 */}
+            {/* 浏览器任务(2027-01-01 重设计):决策模型 / 运行与安全 / 搜索与抓取
+                三张卡 + 高级折叠;字段仍来自 P1 登记的 browser.* 键,不重复定义。 */}
             {activeTab === "browser" ? (
               <>
-                {sectionCard("browser.decision")}
-                {sectionCard("browser")}
+                {browserDecisionCard()}
+                {browserRunCard()}
+                {browserSearchCard()}
+                {browserAdvancedCard()}
               </>
             ) : null}
             {/* 其他:原先的「集成 / 界面 / 系统」零散项合并到此 */}

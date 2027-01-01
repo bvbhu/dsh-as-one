@@ -179,7 +179,7 @@ export const CLIENT_CANDIDATES: Record<string, string[]> = {
 export interface SettingFieldSpec {
   key: string;
   def: string;
-  kind: "str" | "int" | "float" | "bool" | "json" | "enum";
+  kind: "str" | "int" | "float" | "bool" | "json" | "enum" | "checks";
   label: string;
   /** 数值型下界(spec 同名字段);页面据此给输入框 min。 */
   min?: number;
@@ -208,6 +208,14 @@ export interface SettingFieldSpec {
   help?: string;
   /** true = 引擎在用但设置页不显示(如 retry.logical_cooldown 泛用兜底)。 */
   hidden?: boolean;
+  /**
+   * 低频字段 —— 页面收进「高级」折叠区（2027-01-01 用户定案「精简设置项」）。
+   *
+   * 为什么要有这一档:浏览器任务原有 40+ 项,大半是调参（超时/上限/窗口）,
+   * 逐项平铺会把真正要改的三五项淹没。标 advanced 的字段仍**可改可存**,
+   * 只是默认折叠。
+   */
+  advanced?: boolean;
 }
 
 /**
@@ -623,20 +631,25 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   // ── 浏览器任务（2026-12-31 并入 as-one 原生 TS 行，src/decision-model-row.ts）──
   // 配置唯一真源 = setting 表；决策模型是兼容供应商 provider（protocol=systemone），
   // Key 存 as-one provider 凭据/vault，不读 DSH 凭据中心、不落明文。
-  // P4（task-121）再做设置页「浏览器任务」分组与 ProvidersPage 的 System One 下拉。
+  //
+  // 2027-01-01 用户定案：决策模型**不作为聚合模型** —— 模型 ID 在兼容供应商页
+  // （System One provider 的 real_model 行）维护，设置页只选 provider + 调用策略。
   {
     key: "browser.decision.provider",
     def: "sensenova-decision",
     kind: "str",
-    label: "浏览器任务 · 决策模型 provider",
+    label: "决策模型 provider",
     section: "browser.decision",
-    help: "兼容供应商页中 protocol=System One 的 provider id，取它的 base_url 与凭据。",
+    help: "选「其他供应商」页里 protocol=System One 的 provider（设置页下拉选择）；它的 base_url 与凭据、模型 ID 都在那一页维护。",
   },
   {
+    // 2027-01-01:预设/端点不再展示 —— provider 下拉选定后端点与模型都由该
+    // provider 决定（endpoint 留空 = 取 provider.base_url）。保留 hidden 兼容行，
+    // 老库值不删、自然失效。
     key: "browser.decision.preset",
     def: "sensenova",
     kind: "enum",
-    label: "浏览器任务 · 决策模型预设",
+    label: "决策模型预设",
     section: "browser.decision",
     options: [
       { value: "sensenova", label: "SenseNova Decision" },
@@ -644,37 +657,46 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
       { value: "aliyun", label: "阿里云" },
       { value: "custom", label: "自定义" },
     ],
+    hidden: true,
   },
   {
     key: "browser.decision.endpoint",
     def: "",
     kind: "str",
-    label: "浏览器任务 · 决策接口地址",
+    label: "决策接口地址",
     section: "browser.decision",
     help: "留空时取 provider.base_url（自动拼 /systemone），再留空用预设默认。",
+    hidden: true,
   },
   {
+    // 兼容回落的单模型名：provider 没有任何模型行时用它（hidden，不展示）。
     key: "browser.decision.model",
     def: "sensenova-decision",
     kind: "str",
-    label: "浏览器任务 · 决策模型名",
+    label: "决策模型名",
     section: "browser.decision",
+    hidden: true,
   },
   {
-    // 2026-12-31 用户定案:决策模型支持聚合 —— 填 as-one 逻辑模型名时按成员
-    // 顺序/冷却选 System One 决策模型;为空回落到上面的单 provider。
-    key: "browser.decision.logicalModel",
-    def: "",
-    kind: "str",
-    label: "决策聚合模型",
+    // 2027-01-01 用户定案：调用策略（决策模型不作为聚合模型，改由这里指定）。
+    // 机器键与 src/browser/config.ts 的 DECISION_STRATEGIES 逐字对齐。
+    key: "browser.decision.strategy",
+    def: "ordered",
+    kind: "enum",
+    label: "调用策略",
     section: "browser.decision",
-    help: "填 as-one 逻辑模型名（如 decision）：按成员顺序/冷却选择 System One 决策模型；为空时使用上面的单 provider。保存后即生效。",
+    options: [
+      { value: "ordered", label: "按模型顺序（主备）" },
+      { value: "round-robin", label: "轮询" },
+      { value: "random", label: "随机" },
+    ],
+    help: "对所选 System One provider 的模型 ID 生效：按模型顺序（主备）、轮询、随机。",
   },
   {
     key: "browser.decision.timeoutMs",
     def: "20000",
     kind: "int",
-    label: "浏览器任务 · 决策超时（毫秒）",
+    label: "决策超时（毫秒）",
     min: 1000,
     max: 120000,
     section: "browser.decision",
@@ -692,7 +714,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     key: "browser.observationMode",
     def: "text",
     kind: "enum",
-    label: "浏览器任务 · 观测模式",
+    label: "观测模式",
     section: "browser.decision",
     options: [
       { value: "text", label: "仅页面树" },
@@ -725,6 +747,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1000,
     max: 60000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.finalChars",
@@ -734,6 +757,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 500,
     max: 30000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.maxTargets",
@@ -743,6 +767,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1,
     max: 200,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.maxValues",
@@ -752,6 +777,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1,
     max: 50,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.doneThreshold",
@@ -761,6 +787,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 0,
     max: 1,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.minConfidence",
@@ -770,6 +797,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 0,
     max: 1,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.allowRiskyActions",
@@ -807,6 +835,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 返回页面树",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.screenshots",
@@ -819,6 +848,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
       { value: "every", label: "每步截图" },
       { value: "none", label: "不截图" },
     ],
+    advanced: true,
   },
   {
     key: "browser.keepOpen",
@@ -826,6 +856,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 保持会话打开",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.bsk.path",
@@ -834,6 +865,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     label: "浏览器任务 · bsk 可执行路径",
     section: "browser",
     help: "留 bsk 自动探测 PATH 与 ~/.local/bin/bsk.exe。",
+    advanced: true,
   },
   {
     key: "browser.bsk.manageDaemon",
@@ -841,6 +873,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 自动托管 daemon",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.bsk.daemonReadyTimeoutMs",
@@ -850,6 +883,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1000,
     max: 120000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.bsk.rpcTimeoutMs",
@@ -859,6 +893,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1000,
     max: 180000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.bsk.sessionStartTimeoutMs",
@@ -868,6 +903,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1000,
     max: 180000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.bsk.home",
@@ -879,12 +915,26 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   },
   // ── P2 搜索池 / web 接管（2026-12-31）──
   {
+    // 2027-01-01 用户定案「搜索 API 的启用改为复选框」：kind=checks → 页面渲染
+    // 成一组复选框；存储仍是 JSON 数组字符串（引擎侧读法不变）。
     key: "browser.engines",
     def: '["ddg-lite","bing","searxng","anysearch"]',
-    kind: "json",
-    label: "浏览器任务 · 启用的搜索引擎",
+    kind: "checks",
+    label: "启用的搜索引擎",
     section: "browser",
-    help: "JSON 数组；可选 ddg-lite / bing / searxng / anysearch / deepseek-search / exa / tavily / serper / firecrawl / searchapi。",
+    options: [
+      { value: "ddg-lite", label: "DuckDuckGo Lite" },
+      { value: "bing", label: "Bing" },
+      { value: "searxng", label: "SearXNG" },
+      { value: "anysearch", label: "AnySearch" },
+      { value: "deepseek-search", label: "DeepSeek Search" },
+      { value: "exa", label: "Exa" },
+      { value: "tavily", label: "Tavily" },
+      { value: "serper", label: "Serper" },
+      { value: "firecrawl", label: "Firecrawl" },
+      { value: "searchapi", label: "SearchApi" },
+    ],
+    help: "勾选的引擎参与搜索（付费引擎需在 DSH 凭据中心配 Key）；全不勾 = 不用搜索池。",
   },
   {
     key: "browser.fallbackOrder",
@@ -892,6 +942,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "json",
     label: "浏览器任务 · 搜索回退顺序",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.blockedDomains",
@@ -900,6 +951,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     label: "浏览器任务 · 屏蔽域名",
     section: "browser",
     hidden: true,
+    advanced: true,
   },
   {
     key: "browser.searchBudgetMs",
@@ -909,6 +961,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1000,
     max: 120000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.engineTimeoutMs",
@@ -918,6 +971,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1000,
     max: 60000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.takeoverSearch",
@@ -939,7 +993,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     key: "browser.deepseek.enabled",
     def: "0",
     kind: "bool",
-    label: "浏览器任务 · 付费 DeepSeek Search 兜底",
+    label: "付费 DeepSeek Search 兜底",
     section: "browser",
   },
   {
@@ -950,6 +1004,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 0,
     max: 5,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.deepseek.decideByModel",
@@ -957,6 +1012,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 付费兜底由决策模型判断",
     section: "browser",
+    advanced: true,
   },
   // ── P3 抓取 / 浏览器回退 / 图搜 / 缓存 ──
   {
@@ -965,6 +1021,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 启用浏览器路由",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.browserRouting.reuseOpenTab",
@@ -972,6 +1029,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 复用已打开标签",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.browserRouting.fallbackOnHttpFailure",
@@ -979,6 +1037,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · HTTP 失败时回退浏览器",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.browserRouting.minChars",
@@ -988,6 +1047,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 50,
     max: 100000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.browserRouting.browserWaitMs",
@@ -997,6 +1057,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 0,
     max: 30000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.maxCharsPerPage",
@@ -1006,14 +1067,24 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 500,
     max: 1000000,
     section: "browser",
+    advanced: true,
   },
   {
+    // 2027-01-01：图搜引擎同样改复选框组（Key 归 DSH 凭据中心，页面不回显）。
     key: "browser.imageEngines",
     def: '["saucenao","iqdb","tracemoe"]',
-    kind: "json",
-    label: "浏览器任务 · 图搜引擎",
+    kind: "checks",
+    label: "图搜引擎",
     section: "browser",
-    help: "JSON 数组；可选 saucenao / iqdb / tracemoe / ascii2d / yandex / lens。",
+    options: [
+      { value: "saucenao", label: "SauceNAO" },
+      { value: "iqdb", label: "IQDB" },
+      { value: "tracemoe", label: "trace.moe" },
+      { value: "ascii2d", label: "ascii2d" },
+      { value: "yandex", label: "Yandex" },
+      { value: "lens", label: "Google Lens" },
+    ],
+    help: "勾选的图搜引擎参与以图搜图；API Key 在 DSH 凭据中心配置（页面不回显）。",
   },
   {
     key: "browser.imageMaxResults",
@@ -1023,6 +1094,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 1,
     max: 20,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.imageTimeoutMs",
@@ -1032,6 +1104,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 3000,
     max: 180000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.imageMinConfidence",
@@ -1041,6 +1114,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 0,
     max: 100,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.imageCrop",
@@ -1052,6 +1126,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
       { value: "full", label: "整张图" },
       { value: "top", label: "上半张（需要 ffmpeg）" },
     ],
+    advanced: true,
   },
   {
     key: "browser.ffmpegPath",
@@ -1060,6 +1135,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     label: "浏览器任务 · ffmpeg 路径",
     section: "browser",
     help: "留空自动探测；视频抽帧与上半张裁剪需要 ffmpeg。",
+    advanced: true,
   },
   {
     key: "browser.proxyUrl",
@@ -1068,6 +1144,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     label: "浏览器任务 · 代理地址",
     section: "browser",
     help: "搜索 / 抓取 / 图搜使用的 HTTP 代理（可留空）。",
+    advanced: true,
   },
   {
     key: "browser.cacheEnabled",
@@ -1075,6 +1152,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     kind: "bool",
     label: "浏览器任务 · 启用搜索与图搜缓存",
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.cacheTtlHours",
@@ -1084,6 +1162,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 0,
     max: 8760,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.cacheMaxEntries",
@@ -1093,6 +1172,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     min: 10,
     max: 5000,
     section: "browser",
+    advanced: true,
   },
   {
     key: "browser.root",
