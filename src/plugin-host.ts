@@ -548,6 +548,12 @@ async function withProxyFetchOptions(
 function stagePluginEntry(entry: string, bust: string): string | null {
   const root = dirname(entry);
   if (!existsSync(join(root, "package.json"))) return null;
+  // 运行期文件里有 `../` 走出插件目录的相对 import 时不复制（如 workbuddy-ai 的
+  // index.mjs 引 `../magpie-workbuddy-ai-vendor/index.mjs`）—— 只复制 root 会让
+  // 这类插件直接加载失败。此时退回旧的入口 cache-bust（该插件嵌套模块不刷新，
+  // 但至少能用）；删掉整目录前先检查这条，避免 2027-01-01 实测的
+  // `Cannot find module ...workbuddy-ai-vendor\\index.mjs` 事故。
+  if (importsOutsideRoot(root)) return null;
   const stageBase = join(
     tmpdir(),
     "as-one-plugin-stage",
@@ -583,6 +589,36 @@ function stagePluginEntry(entry: string, bust: string): string | null {
     }
     return null;
   }
+}
+
+/** 插件运行期文件（跳过 test/tests/scripts/.git/node_modules）是否存在 `../` 相对 import。 */
+function importsOutsideRoot(root: string): boolean {
+  const skip = new Set(["node_modules", ".git", ".as-one-runtime", "test", "tests", "scripts", "docs"]);
+  const stack = [root];
+  while (stack.length > 0) {
+    const dir = stack.pop()!;
+    let items: import("node:fs").Dirent[];
+    try {
+      items = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const item of items) {
+      if (skip.has(item.name)) continue;
+      const full = join(dir, item.name);
+      if (item.isDirectory()) {
+        stack.push(full);
+      } else if (/\.(mjs|cjs|js)$/i.test(item.name)) {
+        try {
+          const text = readFileSync(full, "utf8");
+          if (/(?:from\s+|import\s*\(\s*|require\s*\(\s*)["']\.\.\//.test(text)) return true;
+        } catch {
+          /* 读失败按无外部 import 处理 */
+        }
+      }
+    }
+  }
+  return false;
 }
 
 async function loadOne(
