@@ -4086,19 +4086,23 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   flex: none;
   font-size: 12px;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--bad) 55%, transparent);
+  /* 颜色写死，不走 var()/color-mix()：桌面端 Chromium 对未定义变量的整条声明会整条丢弃，
+     一旦 --surface-bad 或 color-mix 解析失败，这条规则就退化成浏览器默认按钮
+     （2027-01-01 用户报「删除按钮没样式」实测到的现象）。 */
+  border: 1px solid #8a3a36;
   border-radius: 6px;
-  background: var(--surface-bad);
-  color: var(--bad);
+  background: #3a1f1e;
+  color: #f0a09a;
   font-weight: 600;
   cursor: pointer;
 }
 .acct-remove-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bad) 26%, transparent);
-  border-color: var(--bad);
+  background: #4a2624;
+  border-color: #d0564c;
+  color: #ffd7d2;
 }
 .acct-remove-btn:active:not(:disabled) {
-  background: color-mix(in srgb, var(--bad) 34%, transparent);
+  background: #552c29;
 }
 .acct-remove-btn:disabled { opacity: 0.6; cursor: default; }
 .acct-rename-input {
