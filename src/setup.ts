@@ -1007,6 +1007,23 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
   // 候选池重新撞,qiniu 429 就是被这个放大的)。读写全部容错:库挂了只 warn,
   // 退回纯内存行为,绝不拖垮请求路径。
   const routerHealth = new HealthRegistry({ store: createEndpointCooldownStore(db) });
+  // 2027-01-01：endpoint_cooldown 自动清理。表原先没有任何定时清扫（只有解冻/换凭据
+  // 清账号与成功清空删行），删号/换号遗留的孤儿行会永久留着。启动清一次 + 定期
+  // 清过期且年龄超过 COOLDOWN_STALE_MAX_AGE_SEC（7 天）的行；正在冷却的绝不删。
+  const pruneStaleCooldowns = (): number => {
+    try {
+      return routerHealth.purgeStale();
+    } catch {
+      return 0;
+    }
+  };
+  pruneStaleCooldowns();
+  const cooldownSweepTimer = setInterval(pruneStaleCooldowns, 10 * 60 * 1000);
+  try {
+    cooldownSweepTimer.unref();
+  } catch {
+    /* 没有 unref 的环境忽略 */
+  }
   const router = new Router(repo, {
     health: routerHealth,
     // 会话粘性活读设置项(与 electron 同口径:default 900s;0 = 关掉粘性)。
@@ -1621,6 +1638,7 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
       };
     },
     dispose() {
+      clearInterval(cooldownSweepTimer); // 2027-01-01：定时清扫随运行时卸载一并停掉
       setRequestLogJanitor(null); // 先摘清理器:面板保存设置后不该再触发已卸载的清理
       try {
         requestLogWriter.close(); // 句柄收尾(atexit 同款;此前从未调用过,fd 会攒着)

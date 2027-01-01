@@ -13,6 +13,14 @@ import type { EndpointHealth, RetryPolicy } from "./types.js";
 import { emptyHealth, inCooldown, noteFailure, noteSuccess } from "./types.js";
 
 /**
+ * 陈旧冷却行的保留期（秒）—— 2027-01-01 用户问「endpoint_cooldown 是否要自动清理」
+ * 后定案：冷却已过期且最后一次更新超过 7 天的记录由自动清理删除（`purgeStale`）。
+ * 7 天足够覆盖任何正常冷却时长（最长「长冷却」到下一个日界 < 24h），
+ * 又不至于让旧端点记录/删号遗留行永久堆积。
+ */
+export const COOLDOWN_STALE_MAX_AGE_SEC = 7 * 24 * 3600;
+
+/**
  * 冷却状态的持久化后端(2026-12-15 用户定案「持久化按端点」,任务卡 §3.3)。
  *
  * 为什么需要:HealthRegistry 原先是纯内存 Map,DSH 每次行重载(HMR)都把全部
@@ -228,6 +236,36 @@ export class HealthRegistry {
   purgeExpired(now: number = this.wallNow()): number {
     const stale = [...this.items.entries()]
       .filter(([, rec]) => rec.fails > 0 && !inCooldown(rec, now))
+      .map(([key]) => key);
+    for (const key of stale) {
+      this.items.delete(key);
+      this.storeRemove(key);
+    }
+    return stale.length;
+  }
+
+  /**
+   * 自动清理陈旧冷却行（2027-01-01 用户问「endpoint_cooldown 是否要自动清理」后定案）。
+   *
+   * 只删**同时满足**两条的记录：`cooldownUntil <= now`（已解冻）且
+   * `now - updatedAt >= maxAgeSec`（最后一次失败已足够久，默认 7 天）。
+   * - 正在冷却的端点绝不删：持久化冷却的意义就是热重载后不复活；
+   * - 刚过期的失败计数不删：保留 `fails` 连续失败语义与诊断摘要；
+   * - 与 `purgeExpired` 的差别：那条只清「冷完且未被选中」，
+   *   本条给长期不用的旧行加一个确定性的年龄上限，连删账号/换号遗留的孤儿行一起收掉。
+   * - 同时清内存与库行（走 `storeRemove`），重启不会复活；清理异常由 storeRemove 容错。
+   */
+  purgeStale(
+    now: number = this.wallNow(),
+    maxAgeSec: number = COOLDOWN_STALE_MAX_AGE_SEC,
+  ): number {
+    const stale = [...this.items.entries()]
+      .filter(([, rec]) =>
+        rec.cooldownUntil <= now &&
+        Number.isFinite(rec.updatedAt) &&
+        rec.updatedAt > 0 &&
+        now - rec.updatedAt >= maxAgeSec,
+      )
       .map(([key]) => key);
     for (const key of stale) {
       this.items.delete(key);

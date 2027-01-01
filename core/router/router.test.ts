@@ -1346,6 +1346,35 @@ describe("纯函数层", () => {
     expect(registry.known("cooling")).toBe(false);
   });
 
+  it("purgeStale 只清「冷却已过期且超过保留期」的行，冷却中/刚过期都保留", () => {
+    const now = 1_700_000_000;
+    const day = 24 * 3600;
+    const registry = new HealthRegistry();
+    registry.put("really-old", {
+      fails: 2, cooldownUntil: now - 100, lastError: "boom", updatedAt: now - 8 * day, lastKind: "upstream", lastStatus: 500,
+    });
+    registry.put("just-expired", {
+      fails: 1, cooldownUntil: now - 100, lastError: "boom", updatedAt: now - 3 * day, lastKind: "upstream", lastStatus: 500,
+    });
+    registry.put("cooling-old", {
+      fails: 1, cooldownUntil: now + 600, lastError: "boom", updatedAt: now - 10 * day, lastKind: "auth", lastStatus: 401,
+    });
+    registry.put("fresh-failure-no-cooldown", {
+      fails: 1, cooldownUntil: 0, lastError: "boom", updatedAt: now - day, lastKind: "timeout", lastStatus: 504,
+    });
+    expect(registry.purgeStale(now)).toBe(1);
+    expect(registry.known("really-old")).toBe(false);
+    expect(registry.known("just-expired")).toBe(true);
+    expect(registry.known("cooling-old")).toBe(true);
+    expect(registry.known("fresh-failure-no-cooldown")).toBe(true);
+    // 默认保留期 = 7 天：边界上的记录（恰好 7 天）也应被清掉
+    registry.put("exact-boundary", {
+      fails: 1, cooldownUntil: now - 1, lastError: "boom", updatedAt: now - 7 * day, lastKind: "upstream", lastStatus: 500,
+    });
+    expect(registry.purgeStale(now)).toBe(1);
+    expect(registry.known("exact-boundary")).toBe(false);
+  });
+
   it("TRANSIENT_KINDS 是 timeout + connection + client_disconnected(哨兵)", () => {
     // 名单是代码里的常量,改它必须同步改测试 —— 这是哨兵。
     // 2026-11-17 补入 `client_disconnected`:手动打断会话不许让端点进冷却
@@ -1840,6 +1869,23 @@ describe("冷却持久化(HealthRegistry × CooldownStore)", () => {
     a.note(EP, { ok: false, error: "boom", kind: "upstream", status: 500, now: 1_700_000_000, until: 1_700_000_050 });
     a.purgeExpired(1_700_000_100);
     expect(store.rows.size).toBe(0);
+  });
+
+  it("purgeStale 同时删库行（重启不复活），冷却中的行不受影响", () => {
+    const store = new FakeCooldownStore();
+    const now = 1_700_000_000;
+    const a = new HealthRegistry({ wallNow: () => now, store });
+    a.note("stale", { ok: false, error: "x", kind: "upstream", status: 500, now: now - 10 * 24 * 3600, until: now - 8 * 24 * 3600 });
+    a.note("cooling", { ok: false, error: "y", kind: "upstream", status: 500, now: now, until: now + 600 });
+    expect(store.rows.size).toBe(2);
+    expect(a.purgeStale(now)).toBe(1);
+    expect(store.rows.has("stale")).toBe(false);
+    expect(store.rows.has("cooling")).toBe(true);
+    // 重新构造（模拟重启）只读回仍在冷却的那行
+    const b = new HealthRegistry({ wallNow: () => now, store });
+    expect(b.known("stale")).toBe(false);
+    expect(b.known("cooling")).toBe(true);
+    expect(b.cooled(now)).toHaveLength(1);
   });
 
   it("store 读写抛错 → 只 warn,内存态照常(持久化挂了 ≠ 网关挂了)", () => {
