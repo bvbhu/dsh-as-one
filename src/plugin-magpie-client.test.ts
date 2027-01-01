@@ -36,6 +36,13 @@ function makeVault(rows: Array<{ provider: string; username: string; raw?: Recor
   return new CredentialVault(backend);
 }
 
+/** 造一个只带 iat 的假 JWT（仅用于比较新旧；不校验签名）。 */
+function fakeJwt(iatSec: number, tag: string): string {
+  const head = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" })).toString("base64url");
+  const body = Buffer.from(JSON.stringify({ iat: iatSec, tag })).toString("base64url");
+  return `${head}.${body}.sig`;
+}
+
 describe("createMagpieClientOf：client.auth.set/get ↔ vault", () => {
   it("set 按 uid 匹配写回**正确行**（不是 rows[0]）", async () => {
     const vault = makeVault([
@@ -134,5 +141,68 @@ describe("createMagpieClientOf：client.auth.set/get ↔ vault", () => {
     await client.auth!.set({ path: { id: "trae" }, body: { access: "jwt", uid: "u-1" } });
     const row = await vault.get("trae", "u1");
     expect(row?.secret).toBe("jwt");
+  });
+
+  it("旧的续期结果晚到，不覆盖更新的登录令牌（按 JWT iat 拒写，2027-01-01）", async () => {
+    const vault = makeVault([{ provider: "workbuddy", username: "u1", raw: { uid: "uid-u1" } }]);
+    const newerAccess = fakeJwt(1_800_000_200, "access-new");
+    const newerRefresh = fakeJwt(1_800_000_200, "refresh-new");
+    await vault.rotate("workbuddy", "u1", {
+      secret: newerAccess,
+      refreshSecret: newerRefresh,
+      expiresAt: 1_900_000_000,
+    });
+    const client = createMagpieClientOf(vault)();
+
+    await client.auth!.set({
+      path: { id: "workbuddy" },
+      body: {
+        uid: "uid-u1",
+        access: fakeJwt(1_800_000_000, "access-old"),
+        refresh: fakeJwt(1_800_000_000, "refresh-old"),
+        expires: 1_900_000_000_000,
+      },
+    });
+
+    const row = await vault.get("workbuddy", "u1");
+    expect(row?.secret).toBe(newerAccess);
+    expect(row?.refreshSecret).toBe(newerRefresh);
+  });
+
+  it("更新的令牌 / 非 JWT 令牌照常写回（保护只拦有据可查的旧写）", async () => {
+    const vault = makeVault([{ provider: "workbuddy", username: "u1", raw: { uid: "uid-u1" } }]);
+    await vault.rotate("workbuddy", "u1", {
+      secret: fakeJwt(1_800_000_000, "access-old"),
+      refreshSecret: fakeJwt(1_800_000_000, "refresh-old"),
+      expiresAt: 1_900_000_000,
+    });
+    const client = createMagpieClientOf(vault)();
+    const newerAccess = fakeJwt(1_800_000_300, "access-new");
+    const newerRefresh = fakeJwt(1_800_000_300, "refresh-new");
+    await client.auth!.set({
+      path: { id: "workbuddy" },
+      body: { uid: "uid-u1", access: newerAccess, refresh: newerRefresh, expires: 1_900_000_300_000 },
+    });
+    expect((await vault.get("workbuddy", "u1"))?.secret).toBe(newerAccess);
+
+    // 非 JWT（没有 iat 可比）仍走原样写回。
+    const plainVault = makeVault([{ provider: "trae", username: "u2", raw: { uid: "u2" } }]);
+    const plain = createMagpieClientOf(plainVault)();
+    await plain.auth!.set({ path: { id: "trae" }, body: { uid: "u2", access: "opaque-token" } });
+    expect((await plainVault.get("trae", "u2"))?.secret).toBe("opaque-token");
+  });
+
+  it("插件 app.log 转发到宿主日志出口（续期/失败原因可查）", async () => {
+    const lines: string[] = [];
+    const vault = makeVault([]);
+    const client = createMagpieClientOf(vault, { log: (line) => lines.push(line) })();
+    expect(typeof (client as { app?: { log?: unknown } }).app?.log).toBe("function");
+    (client as { app: { log: (call: unknown) => void } }).app.log({
+      body: { service: "workbuddy", level: "warn", message: "renewing failed\nline two" },
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("[workbuddy]");
+    expect(lines[0]).toContain("[warn]");
+    expect(lines[0]).toContain("renewing failed line two");
   });
 });

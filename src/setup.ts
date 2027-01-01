@@ -13,7 +13,7 @@
  * sensenova 账号池、请求日志/统计),改动只需关注本包。
  */
 
-import { mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { BotTargetsResult } from "./bot-channel-service.js";
 
@@ -1257,7 +1257,18 @@ export async function setupAsOne(options: SetupAsOneOptions): Promise<AsOneRunti
      * credential 行，重启后账号不再变死号。映射与多账号匹配细节见
      * src/plugin-magpie-client.ts（可单测，不埋装配层）。
      */
-    clientOf: createMagpieClientOf(vault),
+    clientOf: createMagpieClientOf(vault, {
+      // 插件诊断日志（2027-01-01）：续期/保存失败/上游吊销原因写入
+      // <logDir>/magpie.log，排查「账号又失效」时有据可查。写入失败绝不影响续期。
+      log: (line) => {
+        try {
+          mkdirSync(logDir, { recursive: true });
+          appendFileSync(join(logDir, "magpie.log"), `${new Date().toISOString()} ${line}\n`, "utf8");
+        } catch {
+          /* 日志写不进去不影响插件主流程 */
+        }
+      },
+    }),
     /**
      * 插件 401/403 → 自动续期（2026-12-16，用户报「minimax 为什么老是账号登录失效」）。
      *
