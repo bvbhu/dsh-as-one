@@ -39,6 +39,8 @@ export interface PluginUsageWindow {
   /** ISO 串或毫秒时间戳（前端按本地时区渲染）。 */
   resetsAt?: string | number;
   models?: readonly string[];
+  /** magpie `aside:true` 分项窗口（只展示、不参与账号总额聚合）。 */
+  aside?: boolean;
 }
 
 /** 额度卡上的按钮（由 usage 带出；动作由 auth.action 执行）。 */

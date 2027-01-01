@@ -1401,6 +1401,7 @@ function firstNonEmptyString(meta: Record<string, unknown>, keys: string[]): str
         ...(w.unit !== undefined ? { unit: w.unit } : {}),
         ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
         ...(w.models && w.models.length > 0 ? { models: w.models } : {}),
+        ...(w.aside === true ? { aside: true } : {}),
       }));
       const actions = normalizeUsageActions(raw?.actions);
       const error = typeof raw?.error === "string" && raw.error.trim() !== "" ? raw.error.trim() : undefined;

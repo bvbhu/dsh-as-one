@@ -181,4 +181,16 @@ describe("normalizeUsageWindows", () => {
     expect(normalizeUsageWindows(null)).toEqual([]);
     expect(normalizeUsageWindows({ name: "x", used: 10 })).toEqual([]);
   });
+
+  it("透传 magpie 契约的 `aside:true`（分项窗口不参与总额聚合）", () => {
+    expect(
+      normalizeUsageWindows([
+        { name: "Credits", used: 0, amount: 0, limit: 500, aside: true },
+        { name: "Total credits", used: 21.78, amount: 871.25, limit: 4000, aside: false },
+      ]),
+    ).toEqual([
+      { name: "Credits", used: 0, amount: 0, limit: 500, aside: true },
+      { name: "Total credits", used: 21.78, amount: 871.25, limit: 4000 },
+    ]);
+  });
 });

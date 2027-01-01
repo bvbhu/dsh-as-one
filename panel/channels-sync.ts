@@ -366,6 +366,7 @@ export function createChannelsSyncDomain(
             ...(w.amount !== undefined ? { amount: w.amount } : {}),
             ...(w.unit !== undefined ? { unit: w.unit } : {}),
             ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
+            ...(w.aside === true ? { aside: true } : {}),
           }))
         : (result.windows ?? []);
       const mapped = quotaSnapshotOf(windowsForSnapshot, {

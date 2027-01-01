@@ -383,6 +383,8 @@ export interface UsageWindowLike {
   limit?: number;
   unit?: string;
   resetsAt?: string | number;
+  /** magpie 契约的 `aside:true` 分项窗口：只展示、不参与账号总额聚合。 */
+  aside?: boolean;
 }
 
 /** 把 `resetsAt`（ISO 串或毫秒时间戳）压成秒级时间戳；坏值 → null。 */
@@ -418,6 +420,12 @@ export function epochSecondsOf(resetsAt: string | number | undefined): number | 
  *     剩余」累加（minimax/astudio/workbuddy 等上游无总额概念，见下方注释）；
  *   - 单位不一致宁可不给（null）也不混算 —— 混算会让面板显示一个假的总额。
  * - `used === null` 的窗口不参与（插件明确说「不知道」）。
+ * - `aside === true` 的窗口不参与 `remaining`/`limit` 聚合（只算展示）：
+ *   ⚠️ 2027-01-01（用户报「WorkBuddy 剩余积分 6,257.5，官方 3,128.75」）已核实
+ *   `magpie-workbuddy-turing` 的 `usageOf` 把 `Credits` / `Extra credits` 标成
+ *   `aside:true`，另给一个汇总窗 `Total credits`（= 两项之和，不带 aside）。
+ *   旧实现把三个窗口全加起来正好翻倍（6257.5 = 3128.75 × 2，8000 = 4000 × 2）。
+ *   `aside` 在 `normalizeUsageWindows` 收窄时被丢弃 ⇒ 必须沿宿主一路透传至此。
  */
 export function quotaSnapshotOf(
   windows: readonly UsageWindowLike[],
@@ -430,6 +438,8 @@ export function quotaSnapshotOf(
   let percentUnit = "";
 
   for (const w of windows) {
+    // 分项展示窗口不进总额：既不加 remaining/limit，也不拿它的 resetsAt 覆盖汇总窗。
+    if (w.aside === true) continue;
     const at = epochSecondsOf(w.resetsAt);
     if (at !== null && (expiresAt === null || at < expiresAt)) expiresAt = at;
 

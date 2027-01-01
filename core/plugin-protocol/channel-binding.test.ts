@@ -339,6 +339,32 @@ describe("插件 usage → QuotaSnapshot", () => {
     expect(snap.remaining).toBeNull();
   });
 
+  it("magpie `aside:true` 分项窗口不参与聚合（2027-01-01 WorkBuddy 6257.5 ⇒ 3128.75）", () => {
+    // magpie-workbuddy-turing/index.mjs:6759 `plan.aside = extra.aside = true`，
+    // 另给无 aside 的汇总窗 `Total credits`（= 两分项之和）。
+    // 旧实现三窗全累加：500 + 2628.75 + 3128.75 = 6257.5（正好翻倍）。
+    const snap = quotaSnapshotOf(
+      [
+        { name: "Credits", used: 0, amount: 0, limit: 500, unit: "credits", aside: true, resetsAt: "2027-01-31T15:59:59.000Z" },
+        { name: "Extra credits", used: 24.89, amount: 871.24999973, limit: 3500, unit: "credits", aside: true },
+        { name: "Total credits", used: 21.78, amount: 871.24999973, limit: 4000, unit: "credits", resetsAt: "2027-01-31T15:59:59.000Z" },
+      ],
+      { credentialKey: "workbuddy/workbuddy", fetchedAt: 1 },
+    );
+    expect(snap.remaining).toBeCloseTo(3128.75000027, 6);
+    expect(snap.limit).toBe(4000);
+    expect(snap.expires_at).toBe(Math.floor(Date.parse("2027-01-31T15:59:59.000Z") / 1000));
+  });
+
+  it("所有窗口都是 aside 时仍如实给 null（不拿分项窗口伪造总额）", () => {
+    const snap = quotaSnapshotOf(
+      [{ name: "展示用", used: 10, amount: 90, limit: 100, unit: "credits", aside: true }],
+      { credentialKey: "k", fetchedAt: 1 },
+    );
+    expect(snap.remaining).toBeNull();
+    expect(snap.limit).toBeNull();
+  });
+
   it("resetsAt 支持毫秒时间戳与 ISO 串；坏值 → null", () => {
     expect(epochSecondsOf(1_800_000_000_000)).toBe(1_800_000_000);
     expect(epochSecondsOf(1_800_000_000)).toBe(1_800_000_000);

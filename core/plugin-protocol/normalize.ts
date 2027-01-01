@@ -164,6 +164,16 @@ export interface NormalizedWindow {
   /** ISO 串或毫秒时间戳；非法值直接丢掉，避免面板渲染 Invalid Date。 */
   resetsAt?: string | number;
   models?: readonly string[];
+  /**
+   * magpie 契约的 `aside: true`（HOOKS.md:216「用光不影响账号」）：
+   * 分项展示窗口，不参与账号总额聚合。
+   *
+   * ⚠️ 2027-01-01（用户报「WorkBuddy 剩余积分 6,257.5，实际应 3,128.75」）：
+   * 旧实现把 `aside` 丢掉 ⇒ `quotaSnapshotOf` 把插件的 `Credits` /
+   * `Extra credits`（aside）与汇总窗 `Total credits` 全部相加，恰好翻倍。
+   * 必须一路透传到 `quotaSnapshotOf`，不能在这里收窄掉。
+   */
+  aside?: boolean;
 }
 
 /**
@@ -204,6 +214,7 @@ export function normalizeUsageWindows(raw: unknown): NormalizedWindow[] {
       const ids = models.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
       if (ids.length) window.models = ids;
     }
+    if (fieldOf(item, "aside") === true) window.aside = true;
     out.push(window);
   }
   return out;

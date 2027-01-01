@@ -1442,6 +1442,30 @@ describe("面板侧多账号（task-24）", () => {
 // 重打 refresh → 回落密码重登 → 「反复登录」。宿主半落库后：续期令牌 store
 // 一次即不再 refresh。
 describe("pluginUsage：续期令牌落库（task-19）", () => {
+  it("透传插件 `aside:true` 分项窗口（WorkBuddy 6257.5 ⇒ 3128.75 的链路护栏）", async () => {
+    const f = makeFixture("workbuddy", {
+      hooks: usageHooks(() => ({
+        windows: [
+          { name: "Credits", used: 0, amount: 0, limit: 500, unit: "credits", aside: true },
+          { name: "Extra credits", used: 24.89, amount: 871.25, limit: 3500, unit: "credits", aside: true },
+          { name: "Total credits", used: 21.78, amount: 871.25, limit: 4000, unit: "credits" },
+        ],
+        signIn: "kept",
+      })),
+    });
+    await seedCredential(f.vault, {
+      provider: "workbuddy", username: "wb-1", secret: "sk-wb",
+      raw: { uid: "u-1" },
+    });
+    const res = await f.host.pluginUsage("workbuddy", "wb-1");
+    expect(res.ok).toBe(true);
+    expect(res.windows?.map((w) => ({ name: w.name, aside: w.aside }))).toEqual([
+      { name: "Credits", aside: true },
+      { name: "Extra credits", aside: true },
+      { name: "Total credits", aside: undefined },
+    ]);
+  });
+
   it("插件回 signIn:renewed + 新令牌 → vault 里 console_jwt / console_refresh_token 更新（task-19）", async () => {
     const f = makeFixture("sensenova", {
       hooks: usageHooks(() => ({
