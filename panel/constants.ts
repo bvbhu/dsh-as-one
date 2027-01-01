@@ -684,22 +684,25 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
     // 2027-01-01 用户定案：调用策略作用于**档链**（ordered 按拖动顺序，
     // round-robin / random 在档链内轮换）。机器键与 src/browser/config.ts 对齐。
     key: "browser.decision.strategy",
-    def: "ordered",
+    def: "ordered-fallback",
     kind: "enum",
     label: "调用策略",
     section: "browser.decision",
     options: [
-      { value: "ordered", label: "按模型顺序（主备）" },
-      { value: "round-robin", label: "轮询" },
-      { value: "random", label: "随机" },
+      { value: "due-first", label: "最先到期 Due first" },
+      { value: "random", label: "随机 Random" },
+      { value: "ordered-fallback", label: "按序降级链 Ordered fallback" },
+      { value: "least-busy", label: "最少在途 Least busy" },
+      { value: "balanced", label: "平均使用 Balanced" },
     ],
-    help: "对档链中的决策模型生效：按拖动顺序（主备）、轮询、随机。",
+    help: "与逻辑模型调度策略同款五档；对档链中的决策模型生效（决策模型无到期/在途/用量数据时按档链顺序执行）。",
   },
   {
     // 决策档链（2027-01-01 用户定案）：按优先级排列的完整决策模型 ID
-    // (`provider/model`)。空数组 = 首次默认，按库顺序启用全部决策模型。
+    // (`provider/model`)。空串 = 从未配置（按库顺序启用全部决策模型）；
+    // 显式 `[]` = 用户把全部模型拖出档链（不启用任何决策模型）。
     key: "browser.decision.chain",
-    def: "[]",
+    def: "",
     kind: "json",
     label: "决策模型档链",
     section: "browser.decision",

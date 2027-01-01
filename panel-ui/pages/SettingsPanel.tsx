@@ -57,6 +57,7 @@ import { MultiValueInput } from "../components/MultiValueInput.js";
 import { PopoverField } from "../components/PopoverField.js";
 import { BotFileLibraryCard } from "../components/BotBindingTools.js";
 import { DecisionModelChain, type DecisionModelItem } from "../components/DecisionModelChain.js";
+import { STRATEGY_KEYS, STRATEGY_LABELS } from "../components/logical-model-strategy.js";
 import { fmtBytes } from "../format.js";
 import type {
   BotBindingsRead,
@@ -2723,12 +2724,17 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
         allModels.push({ key, provider: p.id, model: bare });
       }
     }
-    const chainRaw = (draft["browser.decision"]?.["browser.decision.chain"] ?? "[]").trim();
-    let chain: string[] = [];
-    try {
-      const parsed: unknown = JSON.parse(chainRaw);
-      if (Array.isArray(parsed)) chain = parsed.map((v) => String(v || "").trim()).filter(Boolean);
-    } catch { /* 非法草稿按空档链处理 */ }
+    const chainRaw = (draft["browser.decision"]?.["browser.decision.chain"] ?? "").trim();
+    const rawStrategy = (draft["browser.decision"]?.["browser.decision.strategy"] ?? "").trim();
+    const strategyValue = (STRATEGY_KEYS as readonly string[]).includes(rawStrategy) ? rawStrategy : "ordered-fallback";
+    // 空串 = 从未配置（默认全部入链）；显式 JSON 数组（含 []）= 用户拖动后的档链。
+    let chain: string[] | null = null;
+    if (chainRaw !== "") {
+      try {
+        const parsed: unknown = JSON.parse(chainRaw);
+        chain = Array.isArray(parsed) ? parsed.map((v) => String(v || "").trim()).filter(Boolean) : null;
+      } catch { /* 非法草稿按未配置处理 */ }
+    }
     return (
       <section id="browser.decision" className="card setting-card">
         <div className="card-head">
@@ -2741,7 +2747,17 @@ export function SettingsPanel({ filter }: SettingsPanelProps = {}): React.JSX.El
           归 as-one 凭据池）。这里只按档链顺序决定主备，超时跟随「请求总超时时间」。
         </p>
         <div className="kv-grid">
-          {browserField("browser.decision", strategySpec)}
+          <span className="k">调用策略</span>
+          <span className="v">
+            <SettingsSelect
+              label="调用策略"
+              value={strategyValue}
+              busy={busy}
+              options={STRATEGY_KEYS.map((key) => ({ value: key, label: STRATEGY_LABELS[key] }))}
+              onChange={(next) => setValue("browser.decision", strategySpec, next)}
+            />
+            {strategySpec.help ? <span className="field-help">{strategySpec.help}</span> : null}
+          </span>
         </div>
         <DecisionModelChain
           items={allModels}

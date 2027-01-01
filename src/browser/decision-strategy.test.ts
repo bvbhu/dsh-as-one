@@ -106,16 +106,19 @@ afterEach(() => {
 });
 
 describe("browser.decision.strategy 与兼容单模型配置", () => {
-  it("策略读取默认 ordered，支持 round-robin / random，非法和空值归为 ordered", () => {
+  it("调用策略复用逻辑模型五档，旧值 ordered/round-robin 兼容映射，非法和空值归为 ordered-fallback", () => {
     expect(BROWSER_SETTING_KEYS.decisionStrategy).toBe("browser.decision.strategy");
     expect(BROWSER_SETTING_KEYS).not.toHaveProperty("decisionLogicalModel");
-    expect(DECISION_STRATEGIES).toEqual(["ordered", "round-robin", "random"]);
-    expect(makeConfig().decision.strategy).toBe("ordered");
+    expect(DECISION_STRATEGIES).toEqual(["due-first", "random", "ordered-fallback", "least-busy", "balanced"]);
+    expect(makeConfig().decision.strategy).toBe("ordered-fallback");
     for (const strategy of DECISION_STRATEGIES) {
       expect(makeConfig({ [BROWSER_SETTING_KEYS.decisionStrategy]: ` ${strategy} ` }).decision.strategy).toBe(strategy);
     }
-    for (const value of ["", "  ", "ROUND-ROBIN", "unknown", "ordered random"]) {
-      expect(makeConfig({ [BROWSER_SETTING_KEYS.decisionStrategy]: value }).decision.strategy, value).toBe("ordered");
+    for (const value of ["ordered", "round-robin", "ROUND-ROBIN", "ordered random"]) {
+      expect(makeConfig({ [BROWSER_SETTING_KEYS.decisionStrategy]: value }).decision.strategy, value).toBe("ordered-fallback");
+    }
+    for (const value of ["", "  ", "unknown"]) {
+      expect(makeConfig({ [BROWSER_SETTING_KEYS.decisionStrategy]: value }).decision.strategy, value).toBe("ordered-fallback");
     }
   });
 
@@ -152,17 +155,18 @@ describe("决策档链：跨全部 System One provider 列出所有决策模型�
     };
   }
 
-  it("orderDecisionModels：空档链保留全部；非空按档链筛选定序并忽略失效条目", () => {
+  it("orderDecisionModels：未配置（null）保留全部；显式空数组（[]）不启用；非空按档链筛选定序并忽略失效条目", () => {
     const candidates = [
       { providerId: "a", model: "m1" },
       { providerId: "b", model: "m2" },
       { providerId: "a", model: "m3" },
     ];
-    expect(orderDecisionModels(candidates, []).map((c) => `${c.providerId}/${c.model}`)).toEqual(["a/m1", "b/m2", "a/m3"]);
+    expect(orderDecisionModels(candidates, null).map((c) => `${c.providerId}/${c.model}`)).toEqual(["a/m1", "b/m2", "a/m3"]);
+    expect(orderDecisionModels(candidates, [])).toEqual([]);
     expect(orderDecisionModels(candidates, ["a/m3", "gone/x", "b/m2"]).map((c) => `${c.providerId}/${c.model}`)).toEqual(["a/m3", "b/m2"]);
   });
 
-  it("空档链 = 全部 System One provider 的模型按目录顺序，各带自己的端点与 key", async () => {
+  it("未配置档链（null）= 全部 System One provider 的模型按目录顺序，各带自己的端点与 key", async () => {
     const plan = await resolveDecisionSources(makeConfig(), chainDeps());
     expect(plan.sources.map((s) => `${s.providerId}/${s.model}`)).toEqual([
       "sensenova-decision/m1",
@@ -171,6 +175,15 @@ describe("决策档链：跨全部 System One provider 列出所有决策模型�
     ]);
     expect(plan.sources[2]?.endpoint).toBe(`${ORIGIN}/typesafe/v1/systemone`);
     expect(plan.sources[2]?.keys).toEqual(["TYPE-DUMMY"]);
+  });
+
+  it("显式空档链（[]）= 不启用任何决策模型，不回落 legacy 单模型", async () => {
+    const cfg = makeConfig({ [BROWSER_SETTING_KEYS.decisionChain]: "[]" });
+    const plan = await resolveDecisionSources(cfg, chainDeps());
+    expect(plan.chainEmpty).toBe(true);
+    expect(plan.sources).toEqual([]);
+    expect(plan.legacyFallback).toBe(false);
+    expect(plan.warnings.join(" ")).toContain("档链为空");
   });
 
   it("档链筛选并定序；未入链模型不参与", async () => {
@@ -185,12 +198,12 @@ describe("决策档链：跨全部 System One provider 列出所有决策模型�
   });
 });
 
-describe("orderDecisionSources：有序 / 轮换 / 随机排列", () => {
-  it("ordered 保序，不修改入参；库序变化也按输入顺序调用", () => {
+describe("orderDecisionSources：档链保序 / 随机排列（复用逻辑模型五档）", () => {
+  it("ordered-fallback 保序，不修改入参；库序变化也按输入顺序调用", () => {
     const ordered = [source("m1"), source("m2"), source("m3")];
     const snapshot = [...ordered];
     for (const list of [ordered, [ordered[2]!, ordered[0]!, ordered[1]!]]) {
-      const out = orderDecisionSources(list, "ordered", { rotation: { counter: 7 } });
+      const out = orderDecisionSources(list, "ordered-fallback");
       expect(out).toEqual(list);
       expect(out).not.toBe(list);
       for (let i = 0; i < out.length; i += 1) expect(out[i]).toBe(list[i]);
@@ -198,42 +211,13 @@ describe("orderDecisionSources：有序 / 轮换 / 随机排列", () => {
     expect(ordered).toEqual(snapshot);
   });
 
-  it("round-robin 用共享计数器轮换起始项，逐次回绕且不改入参", () => {
+  it("due-first / least-busy / balanced 对决策模型按档链顺序稳定执行（无到期/在途/用量数据）", () => {
     const sources = [source("m1"), source("m2"), source("m3")];
-    const snapshot = [...sources];
-    const rotation = { counter: 0 };
-    const results: string[][] = [];
-    for (let call = 0; call < 7; call += 1) {
-      results.push(orderDecisionSources(sources, "round-robin", { rotation }).map((s) => s.model));
+    for (const strategy of ["due-first", "least-busy", "balanced"] as const) {
+      const out = orderDecisionSources(sources, strategy);
+      expect(out.map((s) => s.model), strategy).toEqual(["m1", "m2", "m3"]);
+      expect(out).not.toBe(sources);
     }
-    expect(results).toEqual([
-      ["m1", "m2", "m3"],
-      ["m2", "m3", "m1"],
-      ["m3", "m1", "m2"],
-      ["m1", "m2", "m3"],
-      ["m2", "m3", "m1"],
-      ["m3", "m1", "m2"],
-      ["m1", "m2", "m3"],
-    ]);
-    expect(rotation.counter).toBe(7);
-    expect(sources).toEqual(snapshot);
-    for (const ids of results) {
-      expect(ids).toHaveLength(sources.length);
-      expect(new Set(ids)).toEqual(new Set(sources.map((s) => s.model)));
-    }
-    const negative = { counter: -4 };
-    expect(orderDecisionSources(sources, "round-robin", { rotation: negative }).map((s) => s.model)).toEqual(["m3", "m1", "m2"]);
-    expect(negative.counter).toBe(-3);
-  });
-
-  it("round-robin 独立调用默认从首位开始；不足两个来源时不消耗计数器", () => {
-    const sources = [source("m1"), source("m2"), source("m3")];
-    expect(orderDecisionSources(sources, "round-robin").map((s) => s.model)).toEqual(["m1", "m2", "m3"]);
-    expect(orderDecisionSources(sources, "round-robin").map((s) => s.model)).toEqual(["m1", "m2", "m3"]);
-    const rotation = { counter: 2 };
-    expect(orderDecisionSources([], "round-robin", { rotation })).toEqual([]);
-    expect(orderDecisionSources([sources[0]!], "round-robin", { rotation })).toEqual([sources[0]]);
-    expect(rotation.counter).toBe(2);
   });
 
   it("random 通过注入随机数确定性重排，输出是同一组元素且不改入参", () => {
@@ -272,7 +256,7 @@ describe("resolveDecisionSources：provider 模型与回落（mock 依赖，不�
     });
     vi.stubGlobal("fetch", vi.fn(() => { throw new Error("unexpected real network request"); }));
     const plan = await resolveDecisionSources(makeConfig(), deps, { nowSec: NOW });
-    expect(plan.strategy).toBe("ordered");
+    expect(plan.strategy).toBe("ordered-fallback");
     expect(plan.providerId).toBe("sensenova-decision");
     expect(plan.legacyFallback).toBe(false);
     expect(plan.skipped).toEqual([]);
@@ -491,26 +475,16 @@ describe("resolveDecisionSources：provider 模型与回落（mock 依赖，不�
     expect(restarted.skipped).toEqual([]);
   });
 
-  it("round-robin 在同一次 resolve 间共享计数器，冷却跳过后仍按剩余来源数回绕；random 用注入函数", async () => {
+  it("random 用注入函数洗牌；非 random 策略按档链稳定排列", async () => {
     const health = makeHealth();
     const { deps } = makeDeps({ health, models: ["m1", "m2", "m3"] });
-    const cfg = makeConfig({ [BROWSER_SETTING_KEYS.decisionStrategy]: "round-robin" });
-    const rotation = { counter: 0 };
-    const calls: string[][] = [];
-    for (let i = 0; i < 4; i += 1) {
-      const plan = await resolveDecisionSources(cfg, deps, { nowSec: NOW, rotation });
-      calls.push(plan.sources.map((s) => s.model));
-      expect(plan.sources.map((s) => s.model)).toEqual(
-        orderDecisionSources(["m1", "m2", "m3"].map(source), "round-robin", { rotation: { counter: i } }).map((s) => s.model),
-      );
-    }
-    expect(calls).toEqual([["m1", "m2", "m3"], ["m2", "m3", "m1"], ["m3", "m1", "m2"], ["m1", "m2", "m3"]]);
-    expect(rotation.counter).toBe(4);
+    const cfg = makeConfig({ [BROWSER_SETTING_KEYS.decisionStrategy]: "due-first" });
+    const plan = await resolveDecisionSources(cfg, deps, { nowSec: NOW });
+    expect(plan.sources.map((s) => s.model)).toEqual(["m1", "m2", "m3"]);
     health.records.set(endpointIdOf("sensenova-decision", "m2", "u1"), { cooldownUntil: NOW + 60, lastError: "HTTP 401" });
-    const partial = await resolveDecisionSources(cfg, deps, { nowSec: NOW, rotation });
+    const partial = await resolveDecisionSources(cfg, deps, { nowSec: NOW });
     expect(partial.sources.map((s) => s.model)).toEqual(["m1", "m3"]);
     expect(partial.skipped.map((s) => s.model)).toEqual(["m2"]);
-    expect(rotation.counter).toBe(5);
 
     const random = vi.fn(() => 0.49);
     const shuffled = await resolveDecisionSources(

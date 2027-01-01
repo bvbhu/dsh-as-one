@@ -38,12 +38,12 @@ export const DECISION_PRESETS = {
 
 export type DecisionPreset = keyof typeof DECISION_PRESETS;
 /**
- * 决策调用策略（2027-01-01 用户定案：决策模型不作为聚合模型，设置页单独指定「调用策略」）：
- * - ordered：按 provider 的模型 ID 顺序（主备 failover，默认）；
- * - round-robin：每次 ask 把起始模型轮换一位；
- * - random：每次 ask 随机打乱来源顺序。
+ * 决策调用策略（2027-01-01 用户定案：复用逻辑模型的五档调度策略）：
+ * - ordered-fallback：按档链顺序主备 failover（默认）；
+ * - random：每次 ask 随机打乱来源顺序；
+ * - due-first / least-busy / balanced：决策模型没有到期/在途/用量数据，按档链顺序稳定执行。
  */
-export const DECISION_STRATEGIES = ["ordered", "round-robin", "random"] as const;
+export const DECISION_STRATEGIES = ["due-first", "random", "ordered-fallback", "least-busy", "balanced"] as const;
 export type DecisionStrategy = (typeof DECISION_STRATEGIES)[number];
 export type ObservationMode = "text" | "text+image";
 export type ScreenshotMode = "final" | "every" | "none";
@@ -120,12 +120,15 @@ export interface BrowserDecisionConfig {
   /** 兼容回落的单模型（hidden setting；provider 没有任何模型行时使用）。 */
   model: string;
   /**
-   * 决策调用策略（2027-01-01 用户定案；设置键 `browser.decision.strategy`，非法值归一为 ordered）。
+   * 决策调用策略（2027-01-01 用户定案；设置键 `browser.decision.strategy`，非法值归一为 ordered-fallback）。
    * 模型 ID 由兼容供应商页的 System One provider（real_model 行）维护。
    */
   strategy: DecisionStrategy;
-  /** 档链顺序（`provider/model` 全名数组）；空数组 = 按库顺序启用全部决策模型。 */
-  chain: string[];
+  /**
+   * 档链顺序（`provider/model` 全名数组）。
+   * `null` = 从未配置（默认：按库顺序启用全部决策模型）；`[]` = 用户显式把全部模型移出档链（不启用任何决策模型）。
+   */
+  chain: string[] | null;
   /** 兼容保留字段，P1 不用于取钥（决策 Key 来自 as-one provider 凭据）。 */
   keyRef: string;
   observationMode: ObservationMode;
@@ -198,8 +201,8 @@ export const DEFAULT_CONFIG: BrowserConfig = {
     endpoint: DECISION_PRESETS.sensenova.endpoint,
     presetEndpoint: DECISION_PRESETS.sensenova.endpoint,
     model: DECISION_PRESETS.sensenova.model,
-    strategy: "ordered",
-    chain: [],
+    strategy: "ordered-fallback",
+    chain: null,
     keyRef: "",
     observationMode: "text",
   },
@@ -287,16 +290,25 @@ function strList(value: unknown, fallback: readonly string[], allowed?: readonly
   return [...new Set(list)];
 }
 
-/** 决策模型档链：JSON 数组或逗号分隔字符串；过滤空项与重复，保持顺序。 */
-function chainOf(value: unknown): string[] {
+/** 决策模型档链：空串 = 未配置（null）；JSON 数组或逗号分隔字符串 = 显式档链；过滤空项与重复，保持顺序。 */
+function chainOf(value: unknown): string[] | null {
   let raw: unknown = value;
   if (typeof raw === "string") {
     const text = raw.trim();
-    if (!text) return [];
+    if (!text) return null;
     try { raw = JSON.parse(text); } catch { raw = text.split(/[\s,;]+/); }
   }
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) return null;
   return [...new Set(raw.map((v) => String(v || "").trim()).filter(Boolean))];
+}
+
+/** 旧键兼容：ordered → ordered-fallback；round-robin → ordered-fallback；未知值回落 ordered-fallback。 */
+function decisionStrategyOf(value: unknown): DecisionStrategy {
+  const text = str(value, "ordered-fallback");
+  if (text === "ordered" || text === "round-robin") return "ordered-fallback";
+  return (DECISION_STRATEGIES as readonly string[]).includes(text)
+    ? text as DecisionStrategy
+    : "ordered-fallback";
 }
 
 export function defaultRoot(): string {
@@ -322,9 +334,7 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
   const screenshotsRaw = str(g(K.screenshots), "final");
   const screenshots: ScreenshotMode =
     screenshotsRaw === "final" || screenshotsRaw === "every" || screenshotsRaw === "none" ? screenshotsRaw : "final";
-  const strategyRaw = str(g(K.decisionStrategy), "ordered");
-  const strategy: DecisionStrategy =
-    strategyRaw === "round-robin" || strategyRaw === "random" ? strategyRaw : "ordered";
+  const strategy = decisionStrategyOf(g(K.decisionStrategy));
   const { SEARCH_ENGINE_IDS } = engineIds();
   const IMAGE_ENGINE_IDS = ["saucenao", "iqdb", "tracemoe", "ascii2d", "yandex", "lens"] as const;
   return {
@@ -335,7 +345,7 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
       endpoint: str(g(K.decisionEndpoint), ""),
       presetEndpoint: presetDefault.endpoint,
       model: str(g(K.decisionModel), presetDefault.model),
-      // 决策调用策略：非法/空 → ordered（2027-01-01 用户定案）。
+      // 决策调用策略：非法/空 → ordered-fallback（2027-01-01 用户定案）。
         strategy,
         // 决策超时跟随「请求总超时时间（秒）」，不再作为独立设置项（2027-01-01 用户定案）。
         chain: chainOf(g(K.decisionChain)),

@@ -52,7 +52,7 @@ describe("setting 表读取与归一", () => {
     expect(cfg.decision.model).toBe("sensenova-decision");
     expect(cfg.decision.preset).toBe("sensenova");
     expect(cfg.decision.observationMode).toBe("text");
-    expect(cfg.decision.chain).toEqual([]);
+    expect(cfg.decision.chain).toBeNull();
     expect(cfg.maxSteps).toBe(12);
     expect(cfg.screenshots).toBe("final");
     expect(cfg.bsk.path).toBe("bsk");
@@ -76,6 +76,9 @@ describe("setting 表读取与归一", () => {
     // 档链按 JSON 数组解析、去重保序；决策超时已改为跟随请求总超时，不再有独立字段。
     expect(cfg.decision.chain).toEqual(["sensenova-decision/m1", "sensenova-decision/m2"]);
     expect("timeoutMs" in cfg.decision).toBe(false);
+    // 显式空数组 = 用户把全部模型移出档链（不启用任何决策模型）；空串 = 未配置。
+    expect(readBrowserConfig((k) => k === BROWSER_SETTING_KEYS.decisionChain ? "[]" : null).decision.chain).toEqual([]);
+    expect(readBrowserConfig((k) => k === BROWSER_SETTING_KEYS.decisionChain ? "" : null).decision.chain).toBeNull();
     expect(cfg.doneThreshold).toBe(1);
     expect(cfg.bsk.manageDaemon).toBe(false);
   });

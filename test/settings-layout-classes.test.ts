@@ -35,6 +35,7 @@ const panelOverviewTs = readFileSync(join(here, "..", "panel", "overview.ts"), "
 const panelPanelTs = readFileSync(join(here, "..", "panel", "panel.ts"), "utf8");
 const panelHostTs = readFileSync(join(here, "..", "src", "panel-host.ts"), "utf8");
 const providersPageTs = readFileSync(join(here, "..", "panel-ui", "pages", "models", "ProvidersPage.tsx"), "utf8");
+const decisionChainTs = readFileSync(join(here, "..", "panel-ui", "components", "DecisionModelChain.tsx"), "utf8");
 
 describe("设置页长标签卡片布局类", () => {
   it("提示音卡的 kv-grid 带专用类（人设卡已移除，2026-12-01 第三批）", () => {
@@ -1255,6 +1256,15 @@ describe("设置页长标签卡片布局类", () => {
     expect(panelTs).toContain('p.protocol === "systemone"');
     // 调用策略下拉 + 两段式档链组件（无供应商/模型选择器）。
     expect(panelTs).toContain('specOf("browser.decision.strategy")');
+    // 调用策略复用逻辑模型的五档（同一套 keys/labels、原生 select），不再用通用 field 渲染。
+    expect(panelTs).toContain("STRATEGY_KEYS");
+    expect(panelTs).toContain("STRATEGY_LABELS");
+    expect(panelTs).not.toContain('browserField("browser.decision", strategySpec)');
+    // 档链只有纯拖动：没有 ✕ / ＋ 按钮，也没有旧的 toggle 辅助。
+    expect(decisionChainTs).toContain("previewDecisionChain");
+    expect(decisionChainTs).not.toContain("toggleDecisionInChain");
+    expect(decisionChainTs).not.toContain(">✕<");
+    expect(decisionChainTs).not.toContain(">＋<");
     // 档链是 hidden 字段：specOf() 只查非 hidden，必须直接读 specs，否则整张卡 return null。
     expect(panelTs).toContain('data?.specs.find((s) => s.key === "browser.decision.chain")');
     expect(panelTs).not.toContain('specOf("browser.decision.chain")');
@@ -1276,6 +1286,8 @@ describe("设置页长标签卡片布局类", () => {
     expect(constantsTs).toContain('key: "browser.decision.strategy"');
     expect(constantsTs).toContain('label: "调用策略"');
     expect(constantsTs).toContain('key: "browser.decision.chain"');
+    expect(constantsTs).toContain('label: "最先到期 Due first"');
+    expect(constantsTs).toContain('label: "按序降级链 Ordered fallback"');
     expect(constantsTs).not.toContain('key: "browser.decision.logicalModel"');
     expect(constantsTs).not.toContain('label: "决策聚合模型"');
     expect(constantsTs).not.toContain('key: "browser.decision.timeoutMs"');

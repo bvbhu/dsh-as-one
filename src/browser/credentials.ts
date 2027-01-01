@@ -60,14 +60,16 @@ export function decisionModelKey(providerId: string, model: string): string {
 }
 
 /**
- * 按档链顺序筛选决策模型；空档链 = 启用全部（首次默认，不改既有行为）。
- * 档链里已失效的模型名静默忽略，避免整条链瘫痪。
+ * 按档链顺序筛选决策模型：
+ * - `chain === null`（从未配置）= 启用全部（首次默认，不改既有行为）；
+ * - `chain === []`（用户显式把全部模型拖出档链）= 不启用任何决策模型；
+ * - 非空档链里已失效的模型名静默忽略，避免整条链瘫痪。
  */
 export function orderDecisionModels<T extends { providerId: string; model: string }>(
   candidates: readonly T[],
-  chain: readonly string[],
+  chain: readonly string[] | null,
 ): T[] {
-  if (chain.length === 0) return [...candidates];
+  if (chain === null) return [...candidates];
   const byKey = new Map(candidates.map((c) => [decisionModelKey(c.providerId, c.model), c]));
   const out: T[] = [];
   const seen = new Set<string>();
@@ -110,7 +112,7 @@ export interface DecisionSource {
  * `sources` 为空 = 无可用凭据 → 调用方回落单 provider 回调（会得到旧 NO_API_KEY）。
  */
 export interface DecisionPlan {
-  /** 本次采用的调用策略（ordered / round-robin / random）。 */
+  /** 本次采用的调用策略（逻辑模型同款五档）。 */
   strategy: DecisionStrategy;
   /** 生效的决策 provider（空设置归一为 sensenova-decision）。 */
   providerId: string;
@@ -122,6 +124,8 @@ export interface DecisionPlan {
   warnings: string[];
   /** true = 回落了兼容的单模型（provider 没有模型行，或模型全被冷却跳过）。 */
   legacyFallback: boolean;
+  /** true = 用户把全部决策模型移出了档链（显式空档链，不启用任何决策模型）。 */
+  chainEmpty?: boolean;
 }
 
 /** 拆分一行或多行凭据为独立 key 列表。 */
@@ -202,24 +206,17 @@ export async function resolveDecisionSource(
 
 /**
  * 按调用策略排列来源（不修改入参）：
- * - ordered：保持库顺序（主备 failover）；
- * - round-robin：共享计数器每次轮换一位起始模型（`rotation.counter` 每次 +1，模块/行闭包持有）；
+ * - ordered-fallback / due-first / least-busy / balanced：决策模型没有到期/在途/用量数据，
+ *   统一按档链顺序稳定执行（主备 failover）；
  * - random：Fisher–Yates 洗牌（`random` 可注入便于测试，缺省 Math.random）。
  */
 export function orderDecisionSources(
   sources: readonly DecisionSource[],
   strategy: DecisionStrategy,
-  opts: { rotation?: { counter: number }; random?: () => number } = {},
+  opts: { random?: () => number } = {},
 ): DecisionSource[] {
   const list = [...sources];
   if (list.length <= 1) return list;
-  if (strategy === "round-robin") {
-    const rotation = opts.rotation ?? { counter: 0 };
-    const size = list.length;
-    const offset = ((Math.trunc(rotation.counter) % size) + size) % size;
-    rotation.counter += 1;
-    return [...list.slice(offset), ...list.slice(0, offset)];
-  }
   if (strategy === "random") {
     const random = opts.random ?? Math.random;
     for (let i = list.length - 1; i > 0; i -= 1) {
@@ -239,18 +236,18 @@ export function orderDecisionSources(
  * 解析决策来源计划（2027-01-01 用户定案：档链 + 调用策略）。
  *
  * 1. 候选 = 全部 System One provider 的 real_model 行（`provider/model`）；
- * 2. `browser.decision.chain`（空 = 全部）筛选并定序；无候选 → 回落兼容单模型；
+ * 2. `browser.decision.chain`（未配置 = 全部；显式空 = 不启用）筛选并定序；无候选 → 回落兼容单模型；
  * 3. 每个 provider 的 endpoint = 显式 endpoint → provider.base_url(+`/systemone`) → preset 默认；
  *    无任何 key → sources=[]（调用方回落单 provider 回调，得到旧 NO_API_KEY）；
  * 4. 逐模型过滤冷却；全被跳过 → 回落兼容单模型并告警；
- * 5. 按 `config.decision.strategy` 排列（ordered / round-robin / random）。
+ * 5. 按 `config.decision.strategy` 排列（random 洗牌；其余四档按档链顺序稳定执行）。
  *
- * 不发网络、不打印任何 key；`nowSec` / `rotation` / `random` 便于测试注入。
+ * 不发网络、不打印任何 key；`nowSec` / `random` 便于测试注入。
  */
 export async function resolveDecisionSources(
   config: BrowserConfig,
   deps: DecisionProviderDeps,
-  opts: { nowSec?: number; rotation?: { counter: number }; random?: () => number } = {},
+  opts: { nowSec?: number; random?: () => number } = {},
 ): Promise<DecisionPlan> {
   const nowSec = opts.nowSec ?? Date.now() / 1000;
   const strategy = config.decision.strategy;
@@ -259,6 +256,19 @@ export async function resolveDecisionSources(
   const legacyModel = legacyDecisionModel(config);
   const warnings: string[] = [];
   const skipped: Array<{ provider: string; model: string; reason: string }> = [];
+
+  // 显式空档链（用户把全部模型拖出档链）= 不启用任何决策模型，不回落 legacy 单模型。
+  if (config.decision.chain !== null && config.decision.chain.length === 0) {
+    return {
+      strategy,
+      providerId,
+      sources: [],
+      skipped,
+      warnings: ["决策模型档链为空：未启用任何决策模型（请在「设置 → 决策模型」把模型拖入档链）"],
+      legacyFallback: false,
+      chainEmpty: true,
+    };
+  }
 
   const explicitEndpoint = config.decision.endpoint.trim();
   const providerEndpoint = pdef ? decisionEndpointOf(pdef.baseUrl, "") : "";
@@ -291,11 +301,13 @@ export async function resolveDecisionSources(
     }
   }
   const chained = orderDecisionModels(candidates, config.decision.chain);
-  let legacyFallback = chained.length === 0;
-  const active = legacyFallback ? candidates : chained;
-  if (legacyFallback && candidates.length > 0) {
+  let legacyFallback = false;
+  const active: Array<{ providerId: string; model: string; endpoint: string }> = [];
+  if (chained.length > 0) {
+    active.push(...chained);
+  } else if (candidates.length > 0) {
     warnings.push("决策档链里没有可用模型，已回落全部决策模型");
-    legacyFallback = false;
+    active.push(...candidates);
   }
   if (active.length === 0) {
     // 没有任何决策模型行 → 回落兼容字段 browser.decision.model（单模型）。
@@ -351,7 +363,7 @@ export async function resolveDecisionSources(
   return {
     strategy,
     providerId,
-    sources: orderDecisionSources(built, strategy, { rotation: opts.rotation, random: opts.random }),
+    sources: orderDecisionSources(built, strategy, { random: opts.random }),
     skipped,
     warnings,
     legacyFallback,

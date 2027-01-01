@@ -39,27 +39,12 @@ import {
   modelsForProvider,
   nextModelOnProviderChange,
 } from "./logical-model-selection.js";
+import { STRATEGY_KEYS, STRATEGY_LABELS, type StrategyKey } from "./logical-model-strategy.js";
 
 /** 聚合模型名合法规则:小写字母开头,可含小写/数字/点/短横线/单下划线(斜杠不许)。 */
 export const NAME_RE = /^[a-z][a-z0-9._-]*$/;
 
-export const STRATEGY_KEYS = [
-  "due-first",
-  "random",
-  "ordered-fallback",
-  "least-busy",
-  "balanced",
-] as const;
-
-export type StrategyKey = (typeof STRATEGY_KEYS)[number];
-
-export const STRATEGY_LABELS: Record<StrategyKey, string> = {
-  "due-first": "最先到期 Due first",
-  random: "随机 Random",
-  "ordered-fallback": "按序降级链 Ordered fallback",
-  "least-busy": "最少在途 Least busy",
-  balanced: "平均使用 Balanced",
-};
+export { STRATEGY_KEYS, STRATEGY_LABELS, type StrategyKey };
 
 /** 一条档链成员:数组顺序即优先级。 */
 export interface LogicalMember {

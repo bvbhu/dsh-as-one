@@ -422,17 +422,17 @@ describe("saveSettings · 浏览器任务字段（2027-01-01 定案）", () => {
     expect(bad.ok).toBe(false);
   });
 
-  it("browser.decision.strategy 走 enum：非法值被拒（ordered / round-robin / random）", async () => {
+  it("browser.decision.strategy 走 enum：复用逻辑模型五档，非法值被拒", async () => {
     const setting = makeRepo();
     const dom = createOverviewDomain(ctxWith(setting, makeRepo()), deps);
-    for (const strategy of ["ordered", "round-robin", "random"]) {
+    for (const strategy of ["due-first", "random", "ordered-fallback", "least-busy", "balanced"]) {
       const res = await dom.methods.saveSettings({ "browser.decision.strategy": strategy });
       expect(res.ok).toBe(true);
       expect(setting.rows.get("browser.decision.strategy")).toBe(strategy);
     }
     const bad = await dom.methods.saveSettings({ "browser.decision.strategy": "banana" });
     expect(bad.ok).toBe(false);
-    expect(setting.rows.get("browser.decision.strategy")).toBe("random");
+    expect(setting.rows.get("browser.decision.strategy")).toBe("balanced");
   });
 
   it("browser.decision.provider 存 provider id（设置页下拉选出的值）", async () => {

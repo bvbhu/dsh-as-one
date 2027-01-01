@@ -28,7 +28,7 @@
 import type { Context } from "./context-types.js";
 import type { AsOneCoreService } from "./core-service.js";
 import { readBrowserConfig } from "./browser/config.js";
-import { createDecisionClient } from "./browser/decision-client.js";
+import { createDecisionClient, DecisionError } from "./browser/decision-client.js";
 import {
   DECISION_DEFAULT_PROVIDER,
   decisionEndpointOf,
@@ -94,8 +94,6 @@ export function apply(ctx: Context): void {
         .filter((p) => p.protocol === "systemone")
         .map((p) => ({ id: p.id, protocol: p.protocol, baseUrl: p.baseUrl })),
   };
-  /** round-robin 调用策略的轮换计数器（行闭包内共享；每次 ask 轮换一位起始模型）。 */
-  const decisionRotation = { counter: 0 };
   /** 同一告警只在本行生命周期内打印一次（避免每次 ask 刷屏）。 */
   const warnedDecision = new Set<string>();
 
@@ -118,11 +116,14 @@ export function apply(ctx: Context): void {
     // 选择来源（ordered / round-robin / random）；无模型行回落兼容单模型；无可用 key 返回 []
     // 让客户端回落上面的单 provider 回调（报旧的 NO_API_KEY）。告警去重后写日志（不含 key）。
     getSources: async () => {
-      const plan = await resolveDecisionSources(getConfig(), providerDeps, { rotation: decisionRotation, random: Math.random });
+      const plan = await resolveDecisionSources(getConfig(), providerDeps, { random: Math.random });
       for (const warning of plan.warnings) {
         if (warnedDecision.has(warning)) continue;
         warnedDecision.add(warning);
         logger?.warn?.(`[browser-task] ${warning}`);
+      }
+      if (plan.chainEmpty === true) {
+        throw new DecisionError("NO_MODEL", "决策模型档链为空：请在「设置 → 决策模型」把模型拖入档链");
       }
       if (plan.sources.length === 0) return [];
       logger?.debug?.(`[browser-task] decision strategy=${plan.strategy} provider=${plan.providerId}${plan.legacyFallback ? " (legacy model fallback)" : ""} → ${plan.sources.map((s) => decisionModelKey(s.providerId, s.model)).join(" → ")}`);
