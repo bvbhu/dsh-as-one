@@ -39,7 +39,10 @@ const css = readFileSync(join(here, "..", "panel-ui", "styles.css"), "utf8");
 describe("渠道页账号行删除按钮（2027-01-01）", () => {
   it("账号行组件：可插 onRemove + 「删除」按钮 + 二次确认（不可恢复提示）", () => {
     expect(accountRowsTs).toContain("onRemove?: () => Promise<void> | void;");
-    expect(accountRowsTs).toContain('className="acct-remove-btn"');
+    // ⚠️ 2027-01-01：按钮同时挂宿主通用 `btn` 类 —— 只挂自有类的按钮在桌面端
+    // 被宿主渲染成浏览器默认外观（用户报「删除按钮没样式」）。哨兵要盯住这点。
+    expect(accountRowsTs).toContain('className="btn btn-sm acct-remove-btn"');
+    expect(accountRowsTs).toContain('className="btn btn-sm acct-rename-btn"');
     expect(accountRowsTs).toContain("window.confirm(");
     // 确认文案必须说清后果：凭据被移除、需重新登录、不可恢复。
     expect(accountRowsTs).toContain("凭据会被移除，需要重新登录，不可恢复。");
@@ -48,7 +51,13 @@ describe("渠道页账号行删除按钮（2027-01-01）", () => {
   it("样式：`.acct-remove-btn` 用危险色（与「改名」同款小号按钮）", () => {
     expect(css).toContain(".acct-remove-btn");
     const block = css.slice(css.indexOf(".acct-remove-btn"));
-    expect(block.slice(0, 400)).toContain("var(--bad)");
+    // 危险色写死（不走 var()/color-mix()）：桌面端 Chromium 对未定义变量的整条声明
+    // 会整条丢弃，退化成浏览器默认按钮 —— 这是 2027-01-01 实际踩到的坑。
+    expect(block.slice(0, 600)).toContain("#3a1f1e");
+    expect(block.slice(0, 600)).toContain("#f0a09a");
+    // 宿主通用按钮的重置（appearance/font）必须留着，否则桌面端又变默认外观。
+    expect(block.slice(0, 600)).toContain("appearance: none");
+    expect(block.slice(0, 600)).toContain("font: inherit");
   });
 
   it("ChannelPage：账号行接 onRemove → rendererApi.removeChannelAccount(provider, username)", () => {

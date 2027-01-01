@@ -163,7 +163,11 @@ function AccountCard({
           {a.onRename && !editing ? (
             <button
               type="button"
-              className="acct-rename-btn"
+              // ⚠️ `btn` 是宿主通用按钮类(带 appearance/font 重置):2027-01-01 用户报
+              // 「删除按钮没样式」—— 只挂自有类的按钮在桌面端被宿主渲染成浏览器默认
+              // 外观(灰底黑字)。复用 btn 后外观与「全部刷新」等按钮一致,再由
+              // .acct-rename-btn / .acct-remove-btn 覆盖细节。
+              className="btn btn-sm acct-rename-btn"
               title="改显示名(不影响账号身份;清空=回落用户名)"
               onClick={() => {
                 setValue(a.label);
@@ -179,7 +183,7 @@ function AccountCard({
           {a.onRemove && !editing ? (
             <button
               type="button"
-              className="acct-remove-btn"
+              className="btn btn-sm acct-remove-btn"
               title="删除该账号（凭据会被移除，需要重新登录，不可恢复）"
               disabled={removing}
               onClick={() => void remove()}

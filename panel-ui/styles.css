@@ -4086,7 +4086,7 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   flex: none;
   font-size: 12px;
   padding: 2px 8px;
-  /* 颜色写死，不走 var()/color-mix()：桌面端 Chromium 对未定义变量的整条声明会整条丢弃，
+  /* 危险色写死，不走 var()/color-mix()：桌面端 Chromium 对未定义变量的整条声明会整条丢弃，
      一旦 --surface-bad 或 color-mix 解析失败，这条规则就退化成浏览器默认按钮
      （2027-01-01 用户报「删除按钮没样式」实测到的现象）。 */
   border: 1px solid #8a3a36;
@@ -4105,6 +4105,16 @@ ul.sched-rows.isDragging > li.isDragSource .ruleRowCard {
   background: #552c29;
 }
 .acct-remove-btn:disabled { opacity: 0.6; cursor: default; }
+/* 「改名」按钮保持中性:同样复用宿主 btn 类(appearance/font 重置),再用本类覆盖外观。 */
+.acct-rename-btn {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.acct-rename-btn:hover:not(:disabled) {
+  background: var(--surface-deep);
+  border-color: var(--border);
+}
 .acct-rename-input {
   font-size: 15px;
   font-weight: 700;
