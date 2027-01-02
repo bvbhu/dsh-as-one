@@ -11,7 +11,7 @@
       "default": "./lib/index.js"
     },
     "./core": "./lib/core.js",
-    "./router": "./lib/index.js",
+    "./router": "./lib/router.js",
     "./external-usage": "./lib/external-usage.js",
     "./bot-dsh": "./lib/bot-dsh.js",
     "./bot-yunzai": "./lib/bot-yunzai.js",
