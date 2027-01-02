@@ -374,6 +374,41 @@ function fallbackContextWindow(maxOutputTokens: number | undefined): number {
 }
 
 /**
+ * 分块压缩模式（anchored / quilt）声明窗口相对最长成员窗口的倍数。
+ *
+ * 一次压完只能用单个成员的一次请求容量，上限就是最长成员窗口；分块模式由组件
+ * 把区域切块后再归并，能处理比单个成员窗口更长的历史，所以声明窗口放宽。
+ */
+export const COMPACTION_CHUNKED_WINDOW_FACTOR = 2;
+
+/**
+ * 压缩聚合模型向 DSH 声明的上下文窗口（2027-01-02 用户定案）。
+ *
+ * 为什么不能沿用聚合模型对外的保守值（各成员最小值）：DSH 的 `summarizeWithLlm()`
+ * 用 `resolveModelInfo()` 拿到的 `contextWindow` 算摘要请求的输出上限
+ * （`fittedOutputCap`）；按最小成员窗口声明时，长历史会在**发出前**就被判
+ * 「装不下」而报 `SummaryTooLargeError`，哪怕压缩池里有 1M 窗口的成员能一次压完。
+ * 声明口径改为「最长可处理文本」：
+ * - 一次压完（`default`）：最长成员窗口（如 1M）；
+ * - anchored / quilt（分块）：再放宽 {@link COMPACTION_CHUNKED_WINDOW_FACTOR} 倍。
+ *
+ * 只对聚合模型生效；真实模型仍按自己的 `max_input_tokens` 声明。
+ * 调用方负责判断该模型是不是压缩聚合模型（`route.compact`）。
+ */
+export function compactionDeclaredContextWindow(
+  entry: ModelEntry,
+  promptMode: string | null | undefined,
+): number | undefined {
+  if (entry.litenexus_kind !== "logical") return undefined;
+  const longest = positiveInt(entry.max_member_input_tokens) ?? positiveInt(entry.max_input_tokens);
+  if (longest === undefined) return undefined;
+  const mode = (promptMode ?? "").trim().toLowerCase();
+  return mode === "anchored" || mode === "quilt"
+    ? longest * COMPACTION_CHUNKED_WINDOW_FACTOR
+    : longest;
+}
+
+/**
  * `ModelEntry` → 宿主元数据。
  *
  * 思考强度:`reasoning_efforts` 为 `null`/`[]`/缺省 时**不声明** `reasoning` ——
@@ -1501,7 +1536,19 @@ export class AsOneLlmAdapter implements DshLlmAdapter {
     if (!entry) {
       throw new AsOneLlmError(`As One 没有这个模型:${model}`, "INVALID_REQUEST", { status: 404 });
     }
-    return modelInfoOf(entry, provider || this.provider, this.bridgeEnabled());
+    const info = modelInfoOf(entry, provider || this.provider, this.bridgeEnabled());
+    // 2027-01-02 用户定案：压缩聚合模型（route.compact）按「最长可处理文本」声明窗口。
+    // 它是对外清单里的保守值（成员最小窗口）之外的独立口径，只影响 DSH 对压缩摘要
+    // 目标容量的判断，不改动模型清单与普通会话选路。
+    const compactModel = (this.rt.getSetting?.("route.compact") ?? "").trim();
+    if (compactModel !== "" && (compactModel === entry.id || compactModel === model.trim())) {
+      const declared = compactionDeclaredContextWindow(
+        entry,
+        this.rt.getSetting?.("compaction.promptMode") ?? null,
+      );
+      if (declared !== undefined) info.context = { contextWindow: declared };
+    }
+    return info;
   }
 
   async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<DshPreparedCall> {

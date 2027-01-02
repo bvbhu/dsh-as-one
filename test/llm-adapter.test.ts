@@ -39,6 +39,8 @@ import {
   AsOneLlmAdapter,
   AsOneLlmError,
   CAPACITY_CODE,
+  COMPACTION_CHUNKED_WINDOW_FACTOR,
+  compactionDeclaredContextWindow,
   finishKindOf,
   modelInfoOf,
   projectRequestImageDimensions,
@@ -1251,6 +1253,90 @@ describe("AsOneLlmAdapter", () => {
       code: "INVALID_REQUEST",
       failure: { status: 404 },
     });
+  });
+
+  /**
+   * 2027-01-02 用户定案：压缩聚合模型（route.compact）按「最长可处理文本」声明窗口。
+   * 一次压完取最长成员窗口，分块模式（anchored / quilt）再放宽一倍；真实模型与
+   * 非压缩聚合模型不受影响。
+   */
+  it("resolveModel：route.compact 聚合模型按最长成员窗口声明（default 1× / 分块 2×）", async () => {
+    const logical = entry({
+      id: "compact",
+      litenexus_kind: "logical",
+      owned_by: "as-one",
+      max_input_tokens: 200_000,
+      max_member_input_tokens: 1_000_000,
+    });
+    const base = fakeRuntime([]);
+    const mode = { value: null as string | null };
+    const rt = {
+      ...(base as unknown as Record<string, unknown>),
+      listModels: async () => [logical],
+      resolveModelEntry: (id: string) => (id === "compact" ? logical : undefined),
+      getSetting: (key: string) => {
+        if (key === "route.compact") return "compact";
+        if (key === "compaction.promptMode") return mode.value;
+        return key === "gateway.mode" ? "external" : null;
+      },
+    } as unknown as AsOneRuntime;
+    const adapter = new AsOneLlmAdapter(rt);
+
+    expect((await adapter.resolveModel("as-one", "compact")).context).toEqual({
+      contextWindow: 1_000_000,
+    });
+    mode.value = "anchored";
+    expect((await adapter.resolveModel("as-one", "compact")).context).toEqual({
+      contextWindow: 1_000_000 * COMPACTION_CHUNKED_WINDOW_FACTOR,
+    });
+    mode.value = "quilt";
+    expect((await adapter.resolveModel("as-one", "compact")).context).toEqual({
+      contextWindow: 1_000_000 * COMPACTION_CHUNKED_WINDOW_FACTOR,
+    });
+  });
+
+  it("resolveModel：非 route.compact 的聚合模型仍按保守口径（最小成员窗口）", async () => {
+    const auto = entry({
+      id: "auto",
+      litenexus_kind: "logical",
+      owned_by: "as-one",
+      max_input_tokens: 200_000,
+      max_member_input_tokens: 1_000_000,
+    });
+    const base = fakeRuntime([]);
+    const rt = {
+      ...(base as unknown as Record<string, unknown>),
+      listModels: async () => [auto],
+      resolveModelEntry: (id: string) => (id === "auto" ? auto : undefined),
+      getSetting: (key: string) =>
+        key === "route.compact" ? "compact" : key === "gateway.mode" ? "external" : null,
+    } as unknown as AsOneRuntime;
+    const adapter = new AsOneLlmAdapter(rt);
+    expect((await adapter.resolveModel("as-one", "auto")).context).toEqual({
+      contextWindow: 200_000,
+    });
+  });
+
+  it("compactionDeclaredContextWindow：只认聚合模型，缺窗口返回 undefined", () => {
+    const logical = entry({
+      id: "compact",
+      litenexus_kind: "logical",
+      owned_by: "as-one",
+      max_input_tokens: 200_000,
+      max_member_input_tokens: 1_000_000,
+    });
+    expect(compactionDeclaredContextWindow(logical, null)).toBe(1_000_000);
+    expect(compactionDeclaredContextWindow(logical, "default")).toBe(1_000_000);
+    expect(compactionDeclaredContextWindow(logical, "anchored")).toBe(
+      1_000_000 * COMPACTION_CHUNKED_WINDOW_FACTOR,
+    );
+    expect(compactionDeclaredContextWindow(logical, "quilt")).toBe(
+      1_000_000 * COMPACTION_CHUNKED_WINDOW_FACTOR,
+    );
+    // 真实模型只按自己的 max_input_tokens 声明，本函数不接管。
+    expect(compactionDeclaredContextWindow(entry({ max_input_tokens: 1_000_000 }), "default")).toBeUndefined();
+    // 聚合模型两个窗口都缺 → 不声明。
+    expect(compactionDeclaredContextWindow(entry({ litenexus_kind: "logical" }), "default")).toBeUndefined();
   });
 
   it("prepareCall 返回 {model, stream};stream 产出语法合法的块", async () => {
