@@ -199,6 +199,27 @@ function pushAndVerify() {
  * ------------------------------------------------------------------ */
 
 /**
+ * 纯函数：把 lockfile 里 @bvbhu/as-one 的 git commit hash 换成 `commit`。
+ *
+ * 2027-01-02 事故：`--no-push` 时 `pushAndVerify()` 返回 undefined，旧代码
+ * 直接 `split(old).join(undefined)`，把 lockfile 里的 hash 写成了字面量
+ * `undefined`；之后一次 DSH 插件安装触发 pnpm 重解析，把安装态换回旧提交
+ * 3beadac 的部分文件，与已有 chunk 混装，index.js/core.js 引用缺失 chunk →
+ * as-one 六行全部「未运行 / 等待依赖」。所以 commit 必须是 40 位十六进制，
+ * 否则原样返回并给出原因，绝不写坏 lockfile。
+ */
+export function syncLockfileText(text, commit) {
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit)) {
+    return { text, changed: false, reason: "invalid-commit", from: null };
+  }
+  const m = text.match(/'@bvbhu\/as-one@git\+[^']*#([0-9a-f]{40})/);
+  if (!m) return { text, changed: false, reason: "no-entry", from: null };
+  const old = m[1];
+  if (old === commit) return { text, changed: false, reason: "same", from: old };
+  return { text: text.split(old).join(commit), changed: true, reason: "updated", from: old };
+}
+
+/**
  * 把 profile pnpm-lock.yaml 里 @bvbhu/as-one 的 git 条目 commit 换成新头。
  * 只替换 hash 字符串（该 hash 全文只出现在 as-one 的两处条目里），YAML
  * 结构不动 —— 与 pnpm 自己重解析后写出的 lockfile 同形。pnpm 之后任何
@@ -210,24 +231,44 @@ function updateLockfile(commit) {
     say("提示：profile 无 pnpm-lock.yaml，跳过 lockfile 同步");
     return;
   }
+  if (typeof commit !== "string" || !/^[0-9a-f]{40}$/.test(commit)) {
+    say(
+      "提示：未确认可用的 commit（--no-push 且本地头未推送 / 远程头不一致 / 解析失败），" +
+        "跳过 lockfile 同步 —— 后续 pnpm install 可能把安装态装回旧版，推送后请重跑本脚本",
+    );
+    return;
+  }
   const text = fs.readFileSync(lock, "utf8");
-  const m = text.match(/'@bvbhu\/as-one@git\+[^']*#([0-9a-f]{40})/);
-  if (!m) {
+  const result = syncLockfileText(text, commit);
+  if (result.reason === "no-entry") {
     say("提示：lockfile 里未找到 @bvbhu/as-one 的 git 条目，跳过 lockfile 同步");
     return;
   }
-  const old = m[1];
-  if (old === commit) {
+  if (!result.changed) {
     say(`lockfile 已是 ${commit.slice(0, 7)}，无需同步`);
     return;
   }
-  fs.writeFileSync(lock, text.split(old).join(commit));
+  fs.writeFileSync(lock, result.text);
   const verify = fs.readFileSync(lock, "utf8");
-  const left = verify.split(old).length - 1;
+  const left = verify.split(result.from).length - 1;
   if (left > 0) {
     abort("lockfile-incomplete", `✗ lockfile 替换不完整（旧 hash 仍出现 ${left} 次），中止`);
   }
-  say(`lockfile 同步：${old.slice(0, 7)} → ${commit.slice(0, 7)}`);
+  say(`lockfile 同步：${result.from.slice(0, 7)} → ${commit.slice(0, 7)}`);
+}
+
+/**
+ * `--no-push` 时的 lockfile 目标：只有本地 HEAD 与远程头一致才能把 lockfile
+ * 指过去（否则 pnpm 后续会去远程找不存在的 commit）。不一致 / 读取失败返回
+ * null，由 updateLockfile 跳过并告警 —— 绝不把 undefined 写进 lockfile。
+ */
+function localHeadIfRemoteMatches() {
+  try {
+    const local = repoHead();
+    return remoteHead() === local ? local : null;
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -540,7 +581,7 @@ async function main() {
   const remote = pushAndVerify();
   // lockfile 同步前先读安装态 commit（判定 lib 变更范围要用旧值）。
   const from = installedCommit();
-  updateLockfile(remote);
+  updateLockfile(remote ?? localHeadIfRemoteMatches());
   backupInstalled();
   const libChanges = changedLibFiles(from);
   const scope = scopeOf(libChanges);

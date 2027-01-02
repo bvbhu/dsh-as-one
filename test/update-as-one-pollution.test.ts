@@ -22,6 +22,7 @@ import {
   rootEntriesToMirror,
   scratchFilesOf,
   scratchResidueCheck,
+  syncLockfileText,
 } from "../scripts/update-as-one.mjs";
 
 const temps: string[] = [];
@@ -156,5 +157,62 @@ describe("update-as-one 安装态同步白名单与 scratch 清理（task-48）"
     expect(failed).toBe(1);
     expect(says.some((s) => s.includes(".tmp-left.cjs"))).toBe(true);
     cleanup();
+  });
+});
+
+describe("update-as-one lockfile 同步不能写坏（2027-01-02 混装事故）", () => {
+  // 事故形态：--no-push 时 pushAndVerify() 返回 undefined，旧代码 split(old).join(undefined)
+  // 把 hash 写成字面量 undefined → 之后 pnpm 重解析把安装态换回旧提交并混装。
+  const OLD = "1".repeat(40);
+  const NEW = "2".repeat(40);
+  const lockText = [
+    "lockfileVersion: '9.0'",
+    "importers:",
+    "  .:",
+    "    dependencies:",
+    "      '@bvbhu/as-one':",
+    "        specifier: git+https://github.com/bvbhu/dsh-as-one.git#main",
+    `        version: git+https://github.com/bvbhu/dsh-as-one.git#${OLD}`,
+    "packages:",
+    `  '@bvbhu/as-one@git+https://github.com/bvbhu/dsh-as-one.git#${OLD}':`,
+    "    resolution: {commit: " + OLD + ", repo: https://github.com/bvbhu/dsh-as-one.git, type: git}",
+    "",
+  ].join("\n");
+
+  it("有效 40 位 commit：两处条目一起更新，结构不动", () => {
+    const r = syncLockfileText(lockText, NEW);
+    expect(r.reason).toBe("updated");
+    expect(r.changed).toBe(true);
+    expect(r.from).toBe(OLD);
+    expect(r.text.split(NEW).length - 1).toBe(3); // 两处 version 行 + 一处 packages 键
+    expect(r.text).not.toContain(OLD);
+    expect(r.text).toContain("resolution: {commit: " + NEW);
+    expect(r.text).toContain("specifier: git+https://github.com/bvbhu/dsh-as-one.git#main");
+  });
+
+  it("commit 为 undefined / 非 40 位：原样返回，绝不写入字面量 undefined", () => {
+    for (const bad of [undefined, null, "", "undefined", "abc123", "  " + NEW]) {
+      const r = syncLockfileText(lockText, bad);
+      expect(r.reason).toBe("invalid-commit");
+      expect(r.changed).toBe(false);
+      expect(r.text).toBe(lockText);
+      expect(r.text).not.toContain("undefined");
+      expect(r.text).toContain(OLD);
+    }
+  });
+
+  it("lockfile 已含 undefined 坏值：不再误替换，也不误报成功", () => {
+    const broken = lockText.split(OLD).join("undefined");
+    const r = syncLockfileText(broken, NEW);
+    expect(r.reason).toBe("no-entry");
+    expect(r.changed).toBe(false);
+    expect(r.text).toBe(broken);
+  });
+
+  it("commit 与 lockfile 相同：无需改动", () => {
+    const r = syncLockfileText(lockText, OLD);
+    expect(r.reason).toBe("same");
+    expect(r.changed).toBe(false);
+    expect(r.text).toBe(lockText);
   });
 });

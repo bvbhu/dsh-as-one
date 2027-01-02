@@ -1,4 +1,13 @@
 /** update-as-one.mjs 的最小类型镜像（供 test/ 直接 import；不参与构建）。 */
+export function syncLockfileText(
+  text: string,
+  commit: unknown,
+): {
+  text: string;
+  changed: boolean;
+  reason: "updated" | "same" | "no-entry" | "invalid-commit";
+  from: string | null;
+};
 export function rootEntriesToMirror(repo: string): string[];
 export function scratchFilesOf(dir: string): string[];
 export function mirrorInstalled(
