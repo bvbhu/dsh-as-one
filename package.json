@@ -1,6 +1,6 @@
 {
   "name": "@bvbhu/as-one",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "个人自维护自用 DSH 插件整合：模型路由、OpenAI 兼容网关、面板、bot 与决策模型。",
   "type": "module",
   "main": "lib/core.js",

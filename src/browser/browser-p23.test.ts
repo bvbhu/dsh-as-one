@@ -26,7 +26,7 @@ import { parseHtmlResults as sauceHtml, parseJsonResults as sauceJson } from "./
 import { parseResults as iqdbParse } from "./image/engines/iqdb.js";
 import { parseResults as traceParse } from "./image/engines/tracemoe.js";
 import { parseResults as asciiParse } from "./image/engines/ascii2d.js";
-import { parseBaiduHtml, extractBaiduCardData, search as baiduSearch } from "./image/engines/baidu.js";
+import { parseBaiduHtml, extractBaiduCardData, isBaiduResultHtml, search as baiduSearch } from "./image/engines/baidu.js";
 import { candidatesToImages } from "./image/runner.js";
 import { SETTING_FIELDS } from "../../panel/constants.js";
 
@@ -364,8 +364,18 @@ describe("P3 图搜", () => {
     expect(similar[0].score).toBeNull();
   });
 
+  it("baidu 结果页判定：首页的 index cardData 不算结果页", () => {
+    const home = `<script>window.cardData =[{"cardName":"index","tplData":{"list":[{"title":"商品"}]}}];</script>`;
+    expect(isBaiduResultHtml(home)).toBe(false);
+    expect(isBaiduResultHtml("")).toBe(false);
+    expect(isBaiduResultHtml(`<div class="general-imgcol-item-wrap"></div>`)).toBe(true);
+    expect(isBaiduResultHtml(`<div class="graph-result-card"></div>`)).toBe(true);
+    expect(isBaiduResultHtml(`<script>window.cardData =[{"cardName":"product","tplData":{"list":[]}}];</script>`)).toBe(true);
+  });
+
   it("baidu 引擎：经 bsk startSession → open → cooperate sync → upload → get-html → stopSession", async () => {
     const calls: string[][] = [];
+    let polls = 0;
     const bskCli = {
       startSession: async () => "sess1",
       stopSession: async (id: string) => { calls.push(["stop", id]); },
@@ -374,7 +384,12 @@ describe("P3 图搜", () => {
         if (args[0] === "open") return { ok: true };
         if (args[0] === "cooperate") return { context_id: "ctx-1" };
         if (args[0] === "upload") return { file_names: ["t.png"] };
-        if (args[0] === "get-html") return { html: `<script>window.cardData =[{"cardName":"product","tplData":{"list":[{"desc":"A","buyurl":"https://item.jd.com/2.html","imgurl":"https://t.test/2.jpg"}]}}];</script><div class="graph-result-card"></div>` };
+        if (args[0] === "get-html") {
+          polls += 1;
+          // 第一次仍是首页（index 卡），必须继续轮询；第二次才是结果页。
+          if (polls === 1) return { html: `<script>window.cardData =[{"cardName":"index","tplData":{"list":[{"title":"商品"}]}}];</script>` };
+          return { html: `<script>window.cardData =[{"cardName":"product","tplData":{"list":[{"desc":"A","buyurl":"https://item.jd.com/2.html","imgurl":"https://t.test/2.jpg"}]}}];</script><div class="graph-result-card"></div>` };
+        }
         return null;
       },
     } as never;
@@ -385,6 +400,7 @@ describe("P3 图搜", () => {
     });
     expect(outcome.results).toHaveLength(1);
     expect(outcome.results[0].title).toBe("A");
+    expect(polls).toBe(2);
     expect(calls.some((c) => c[0] === "cooperate" && c.includes("sync"))).toBe(true);
     const upload = calls.find((c) => c[0] === "upload");
     expect(upload).toBeTruthy();

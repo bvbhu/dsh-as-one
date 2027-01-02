@@ -73,6 +73,24 @@ export function extractBaiduCardData(html: string): BaiduCard[] {
 }
 
 /**
+ * 判断 get-html 拿到的 HTML 是否已经是「结果页」。
+ *
+ * ⚠️ 不能只看 `window.cardData`：识图首页本身就带 `window.cardData`（`index` 卡，
+ * 展示商品/素材/植物/人物等入口），上传后第一次 get-html 往往还是首页，只看它会把
+ * 首页误判成结果页、解析出 0 条候选。真正的结果页有相似图片瀑布流
+ * （`general-imgcol-item`）、结果卡（`graph-result-card`）或非 `index` 的卡片。
+ */
+export function isBaiduResultHtml(html: string): boolean {
+  const text = String(html || "");
+  if (!text) return false;
+  if (text.includes("general-imgcol-item") || text.includes("graph-result-card")) return true;
+  return extractBaiduCardData(text).some((card) => {
+    const name = String(card?.cardName || "");
+    return name !== "" && name !== "index";
+  });
+}
+
+/**
  * 解析百度识图结果页：
  * - `cardData` 的 `product` 卡片 → 商品/实体命中（标题、价格、商城图、购买链接）；
  * - DOM 里的 `.general-imgcol-item` 瀑布流 → 相似图片（href 的 image 参数是原图地址，img src 是缩略图）。
@@ -176,7 +194,7 @@ export async function search({ image, bskCli, timeoutMs = 45000, signal }: {
       if (signal?.aborted) throw new Error("已取消");
       const page = await bskCli.run(["get-html", "--session", sessionId], 30000);
       const text = typeof page?.html === "string" ? page.html : "";
-      if (text.includes("window.cardData") || text.includes("graph-result-card")) {
+      if (isBaiduResultHtml(text)) {
         html = text;
         break;
       }
