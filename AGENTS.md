@@ -92,6 +92,7 @@
 ## Git 工作流
 
 - 提交信息用 Conventional Commits 风格，带作用域，例如：`fix(as-one): ...`、`feat(scheduler): ...`、`build: ...`、`refactor(bot-channel): ...`。
+- **定期更新版本号（2027-01-02 用户定案）**：每次对外可见的改动（功能、修复、行更名/说明、配置行为变化）都要在提交前递增 `package.json` 的 `version`，不要长期停在同一个版本号。语义化：修复/小改递增 patch（`0.7.1 → 0.7.2`），新增能力递增 minor，破坏兼容递增 major；纯内部文档轮次可不动。该版本号会显示在 DSH 插件页与安装态，部署脚本按 `package.json` 镜像，记得随提交一起推送。
 - 改源码后**必须重新 `pnpm build` 并提交 `lib/` 产物**——安装端加载的是 `lib/`，只提交源码不提交产物会让安装态与源码不一致。
 - **`lib/` 产物单独提交（用户 2026-12-16 定案）**：源码提交与 `lib/` 构建产物提交必须拆成两个 commit，不要把源码改动和 `lib/` 产物混在同一个提交里。
   - 顺序：先提交源码（ Conventional commit，如 `fix(trae): ...`），再 `pnpm build`，然后单独提交产物（如 `build: 重建 lib 产物`）。

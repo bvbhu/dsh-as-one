@@ -1,7 +1,7 @@
 {
   "name": "@bvbhu/as-one",
-  "version": "0.7.1",
-  "description": "As One gateway DSH plugin: multi-account model routing + OpenAI-compatible gateway surface, hooked into the DSH native model picker.",
+  "version": "0.7.2",
+  "description": "个人自维护自用 DSH 插件整合：模型路由、OpenAI 兼容网关、面板、bot 与决策模型。",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
