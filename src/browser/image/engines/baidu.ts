@@ -190,13 +190,19 @@ export async function search({ image, bskCli, timeoutMs = 45000, signal }: {
     if (!upload) throw new Error("bsk 上传图片失败（需在浏览器扩展详情开启「允许访问文件网址」）");
     if (signal?.aborted) throw new Error("已取消");
     let html = "";
+    let pendingSince = 0;
+    // 结果页先渲染「图中可能是 / 相关商品」卡片，相似图片瀑布流（general-imgcol-item）稍后才加载；
+    // 太早收工会只拿到商品卡、漏掉相似图片。等网格出现，或结果页出现超过 GRID_GRACE_MS 仍未出现再兜底。
+    const GRID_GRACE_MS = 12000;
     while (Date.now() < deadline) {
       if (signal?.aborted) throw new Error("已取消");
       const page = await bskCli.run(["get-html", "--session", sessionId], 30000);
       const text = typeof page?.html === "string" ? page.html : "";
       if (isBaiduResultHtml(text)) {
         html = text;
-        break;
+        if (text.includes("general-imgcol-item") || text.includes("graph-result-card")) break;
+        if (!pendingSince) pendingSince = Date.now();
+        if (Date.now() - pendingSince >= GRID_GRACE_MS) break;
       }
       await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
     }

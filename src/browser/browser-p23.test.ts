@@ -386,9 +386,11 @@ describe("P3 图搜", () => {
         if (args[0] === "upload") return { file_names: ["t.png"] };
         if (args[0] === "get-html") {
           polls += 1;
-          // 第一次仍是首页（index 卡），必须继续轮询；第二次才是结果页。
+          // 第一次仍是首页（index 卡）；第二次结果页只渲染了商品卡、相似图片瀑布流还没出来；
+          // 第三次才带 general-imgcol-item，必须等到这一步才收工。
           if (polls === 1) return { html: `<script>window.cardData =[{"cardName":"index","tplData":{"list":[{"title":"商品"}]}}];</script>` };
-          return { html: `<script>window.cardData =[{"cardName":"product","tplData":{"list":[{"desc":"A","buyurl":"https://item.jd.com/2.html","imgurl":"https://t.test/2.jpg"}]}}];</script><div class="graph-result-card"></div>` };
+          if (polls === 2) return { html: `<script>window.cardData =[{"cardName":"product","tplData":{"list":[{"desc":"A","buyurl":"https://item.jd.com/2.html","imgurl":"https://t.test/2.jpg"}]}}];</script>` };
+          return { html: `<script>window.cardData =[{"cardName":"product","tplData":{"list":[{"desc":"A","buyurl":"https://item.jd.com/2.html","imgurl":"https://t.test/2.jpg"}]}}];</script><div class="general-imgcol-item-wrap"><a href="https://graph.baidu.com/pcpage/similar?image=http%3A%2F%2Fmms1.baidu.com%2Fit%2Fu%3D1" class="general-imgcol-item"><img src="http://mms1.baidu.com/it/u=1"></a></div>` };
         }
         return null;
       },
@@ -398,9 +400,10 @@ describe("P3 图搜", () => {
       bskCli,
       timeoutMs: 10000,
     });
-    expect(outcome.results).toHaveLength(1);
+    expect(outcome.results).toHaveLength(2);
     expect(outcome.results[0].title).toBe("A");
-    expect(polls).toBe(2);
+    expect(outcome.results[1].thumbnail).toBe("http://mms1.baidu.com/it/u=1");
+    expect(polls).toBe(3);
     expect(calls.some((c) => c[0] === "cooperate" && c.includes("sync"))).toBe(true);
     const upload = calls.find((c) => c[0] === "upload");
     expect(upload).toBeTruthy();
