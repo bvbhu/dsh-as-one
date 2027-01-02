@@ -89,6 +89,14 @@
 - **改完自检**：`Format-Hex -Path <file> -Count 3` 或读取前 3 字节，确认不是 `EF BB BF`；改 profile 配置前先备份。
 - **自动护栏**：`pnpm check:hygiene` 会扫描所有 git 跟踪的文本文件并拒绝 BOM；`scripts/update-as-one.mjs` 在部署前检查 profile / home 的 `cordis.patch.yml` 与 `package.json`，发现 BOM 立即中止（`UPDATE_ABORTED bom-in-config`）。
 
+### 包根行与客户端半（2027-01-02 事故后定案）
+
+DSH 0.4 的 `client-modules` 只为**模块名精确等于包名 root 的行**组合客户端半（`exactPackageSpecifier`: `@scope/name` 只接受两段）。把唯一 root 行改成 `@scope/name/sub` 会让该行被当作「非客户端行」，面板/侧栏入口静默消失（2027-01-02 实际事故）。
+
+- `as-one-core` 行固定用 `name: '@bvbhu/as-one'`（package root，`exports["."]` / `main` → `lib/core.js`），由它承载客户端半；
+- 网关行用 `name: '@bvbhu/as-one/router'`（`exports["./router"]` → `lib/router.js`），`lib/router.js` 是转发到 `lib/index.js` 的薄入口；
+- 不要再把 root 行的 name 改成子路径；新增行用子路径，但必须至少保留一个 root 行，否则面板/侧栏不加载。
+
 ## Git 工作流
 
 - 提交信息用 Conventional Commits 风格，带作用域，例如：`fix(as-one): ...`、`feat(scheduler): ...`、`build: ...`、`refactor(bot-channel): ...`。
