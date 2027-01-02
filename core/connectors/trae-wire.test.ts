@@ -1,4 +1,4 @@
-﻿/**
+/**
  * trae-wire 测试(纯函数,零网络)。
  */
 import { describe, expect, it } from "vitest";

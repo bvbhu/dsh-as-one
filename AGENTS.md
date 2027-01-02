@@ -76,6 +76,19 @@
 - 逻辑代码与宿主耦合代码分层清楚：宿主半只做装配，纯逻辑进 `core/`。
 - 一个文件一个明确职责；文件过长且职责分化时才拆分，不要为拆而拆。
 
+### 编码与配置文件（UTF-8 无 BOM，2027-01-02 事故后定案）
+
+**所有文本文件必须保存为 UTF-8（无 BOM）**，包括但不限于：源码（`.ts/.tsx/.mjs`）、配置（`package.json`、`cordis.patch.yml`、`cordis.yml`、`pnpm-lock.yaml`）、locale JSON、Markdown 文档，以及 **profile / home 的运行期配置**（`~/.dsh/profiles/<name>/cordis.patch.yml`、`~/.dsh/profiles/<name>/package.json`、`~/.dsh/cordis.patch.yml`）。
+
+- **后果**：2027-01-02 用 PowerShell 5.1 `Set-Content -Encoding UTF8` 重写 profile 的 `cordis.patch.yml`，文件头被加了 3 字节 BOM（`EF BB BF`）；DSH 的 YAML 解析器把首行读成 `? - id: ui-settings-account` 而不是合法条目，整份配置解析失败，**所有插件行都不加载**（crash 日志里的 `^^` 正好指在 BOM 字符上）。JSON 带 BOM 同样可能让解析器失败。
+- **高危写法**：Windows PowerShell 5.1 的 `Set-Content -Encoding UTF8`、记事本「UTF-8」、部分编辑器默认编码都会加 BOM。
+- **正确写法**：
+  - PowerShell：`[System.IO.File]::WriteAllText($path, $text, [System.Text.UTF8Encoding]::new($false))`；
+  - Node：`fs.writeFileSync(path, text, "utf8")`（默认无 BOM）；
+  - 编辑器：显式选「UTF-8」（VS Code 右下角编码 → Save with Encoding → UTF-8），不要选「UTF-8 with BOM」。
+- **改完自检**：`Format-Hex -Path <file> -Count 3` 或读取前 3 字节，确认不是 `EF BB BF`；改 profile 配置前先备份。
+- **自动护栏**：`pnpm check:hygiene` 会扫描所有 git 跟踪的文本文件并拒绝 BOM；`scripts/update-as-one.mjs` 在部署前检查 profile / home 的 `cordis.patch.yml` 与 `package.json`，发现 BOM 立即中止（`UPDATE_ABORTED bom-in-config`）。
+
 ## Git 工作流
 
 - 提交信息用 Conventional Commits 风格，带作用域，例如：`fix(as-one): ...`、`feat(scheduler): ...`、`build: ...`、`refactor(bot-channel): ...`。

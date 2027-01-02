@@ -11,7 +11,7 @@
  * 刻意保持零依赖(fs + git ls-files),和 test/arch.test.ts 同风格。
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -112,7 +112,29 @@ for (const file of tracked) {
 }
 
 // ---------------------------------------------------------------------------
-// 3. 测试文件位置
+// 3. 文本文件不得带 UTF-8 BOM（2027-01-02 事故：profile cordis.patch.yml 被
+//    PowerShell 5.1 `Set-Content -Encoding UTF8` 加了 BOM，DSH 的 YAML 解析器
+//    把首行读成 `? - id: ui-settings-account`，整份配置解析失败、插件全体不加载）。
+//    BOM 对 JSON / YAML / TS / Markdown 都是纯毒药，仓库里一个都不许有。
+// ---------------------------------------------------------------------------
+const TEXT_EXT = /\.(json|ya?ml|ts|tsx|js|mjs|cjs|md|txt|css|html)$/i;
+const BOM = Buffer.from([0xef, 0xbb, 0xbf]);
+for (const file of tracked) {
+  if (!TEXT_EXT.test(file)) continue;
+  const full = join(root, file);
+  if (!existsSync(full)) continue;
+  const head = readFileSync(full).subarray(0, 3);
+  if (head.length === 3 && head.equals(BOM)) {
+    fail(
+      `${file} 带 UTF-8 BOM（文件头 EF BB BF）—— YAML/JSON 解析器会读坏首行。` +
+        `请用「UTF-8（无 BOM）」重写；PowerShell 5.1 的 Set-Content -Encoding UTF8 会加 BOM，` +
+        `改用 [IO.File]::WriteAllText($path,$text,(New-Object Text.UTF8Encoding $false))`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 4. 测试文件位置
 // ---------------------------------------------------------------------------
 const TEST_ROOTS = ["src/", "core/", "panel/", "test/"];
 const strayTests = tracked.filter(

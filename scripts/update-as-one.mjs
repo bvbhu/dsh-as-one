@@ -300,6 +300,40 @@ function backupInstalled() {
   robocopyMirror(INSTALLED, dest);
 }
 
+/**
+ * 配置文件 BOM 守卫（2027-01-02 事故）。
+ *
+ * profile 的 `cordis.patch.yml` 被 PowerShell 5.1 `Set-Content -Encoding UTF8`
+ * 重写时加了 3 字节 BOM，DSH 的 YAML 解析器把首行读成 `? - id: ui-settings-account`，
+ * 整份配置解析失败、所有插件行不加载（crash 日志里的 `^^` 正指在 BOM 上）。
+ * 仓库内的 BOM 由 `check:hygiene` 拦截；这里守 profile / home 两份运行期配置，
+ * 发现即中止，绝不带着坏配置触发 HMR。
+ */
+function assertConfigNoBom() {
+  const targets = [
+    path.join(PROFILE, "cordis.patch.yml"),
+    path.join(PROFILE, "package.json"),
+    path.join(os.homedir(), ".dsh", "cordis.patch.yml"),
+  ];
+  const bad = [];
+  for (const file of targets) {
+    try {
+      const head = fs.readFileSync(file).subarray(0, 3);
+      if (head.length === 3 && head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf) bad.push(file);
+    } catch {
+      /* 文件不存在/不可读不拦 */
+    }
+  }
+  if (bad.length > 0) {
+    abort(
+      "bom-in-config",
+      `✗ 配置文件带 UTF-8 BOM（DSH 的 YAML 解析器会把首行读成「? - id: …」）：\n  ${bad.join("\n  ")}\n` +
+        "  用「UTF-8（无 BOM）」重写后再部署；PowerShell 5.1 的 Set-Content -Encoding UTF8 会加 BOM，" +
+        "改用 [IO.File]::WriteAllText($path,$text,(New-Object Text.UTF8Encoding $false))。",
+    );
+  }
+}
+
 /* ------------------------------------------------------------------ *
  * 步骤 4：变更范围判定（client-only vs 需重启）
  * ------------------------------------------------------------------ */
@@ -577,6 +611,7 @@ function markerCheck() {
 async function main() {
   say("== as-one 手工更新 ==");
   ensureRepoReady();
+  assertConfigNoBom();
   build();
   const remote = pushAndVerify();
   // lockfile 同步前先读安装态 commit（判定 lib 变更范围要用旧值）。
