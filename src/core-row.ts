@@ -30,7 +30,7 @@ import type { AsOneCoreService } from "./core-service.js";
 
 export type { AsOneCoreService };
 
-export const name = "@bvbhu/as-one/core";
+export const name = "@bvbhu/as-one";
 export const inject: string[] = [];
 
 /** 固定路径布局:数据、库、日志都在这一个目录里。 */
@@ -223,6 +223,6 @@ export function apply(ctx: Context): void {
         runtime.dispose();
       };
     },
-    "@bvbhu/as-one/core: runtime + warmup + subagent session registry",
+    "@bvbhu/as-one: runtime + warmup + subagent session registry",
   );
 }

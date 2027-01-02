@@ -1,14 +1,14 @@
-{
+﻿{
   "name": "@bvbhu/as-one",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "个人自维护自用 DSH 插件整合：模型路由、OpenAI 兼容网关、面板、bot 与决策模型。",
   "type": "module",
-  "main": "lib/index.js",
+  "main": "lib/core.js",
   "types": "lib/index.d.ts",
   "exports": {
     ".": {
       "types": "./lib/index.d.ts",
-      "default": "./lib/index.js"
+      "default": "./lib/core.js"
     },
     "./core": "./lib/core.js",
     "./router": "./lib/router.js",

@@ -1,6 +1,8 @@
 - insert:
+    # 2027-01-02 用户定案：包根行交给 core（DSH 只给包名 root 行组合客户端半，
+    # 面板/侧栏靠它；网关行因此改用子路径 @bvbhu/as-one/router）。
     - id: as-one-core
-      name: '@bvbhu/as-one/core'
+      name: '@bvbhu/as-one'
     # 2027-01-02 用户定案：网关行更名 router（id as-one-gateway → as-one-router，
     # name @bvbhu/as-one → @bvbhu/as-one/router）；面板显示名与说明同步。
     - id: as-one-router
