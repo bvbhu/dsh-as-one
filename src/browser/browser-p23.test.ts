@@ -26,6 +26,7 @@ import { parseHtmlResults as sauceHtml, parseJsonResults as sauceJson } from "./
 import { parseResults as iqdbParse } from "./image/engines/iqdb.js";
 import { parseResults as traceParse } from "./image/engines/tracemoe.js";
 import { parseResults as asciiParse } from "./image/engines/ascii2d.js";
+import { parseBaiduHtml, extractBaiduCardData, search as baiduSearch } from "./image/engines/baidu.js";
 import { candidatesToImages } from "./image/runner.js";
 import { SETTING_FIELDS } from "../../panel/constants.js";
 
@@ -340,6 +341,55 @@ describe("P3 图搜", () => {
     const ascii = asciiParse(`<div class="item-box"><a href="https://pixiv.net/3">p</a><img src="https://ascii2d.net/t.jpg"> 87%</div>`);
     expect(ascii[0].score).toBe(87);
     expect(ascii[0].source).toBe("https://pixiv.net/3");
+  });
+
+  it("百度识图解析：cardData 商品卡 + 瀑布流相似图片，无相似度分数", () => {
+    const html = `<html><script>window.cardData =[{"cardName":"cardHeader","tplData":{"imageUrl":"https://x.test/q.jpg"}},{"cardName":"product","tplData":{"title":"相关商品","list":[{"imgurl":"https://t14.baidu.com/img.jpg","text":"￥48.53","source":"京东","buyurl":"https://item.jd.com/1.html","desc":"商品 &amp; 标题"}]}}];</script></html>`;
+    expect(extractBaiduCardData(html).map((c) => c.cardName)).toEqual(["cardHeader", "product"]);
+    const fromCards = parseBaiduHtml(html);
+    expect(fromCards).toHaveLength(1);
+    expect(fromCards[0]).toMatchObject({
+      score: null,
+      scoreKind: "none",
+      title: "商品 & 标题",
+      work: "京东",
+      source: "https://item.jd.com/1.html",
+      thumbnail: "https://t14.baidu.com/img.jpg",
+      evidence: "￥48.53",
+    });
+    const similar = parseBaiduHtml(`<div class="general-imgcol-item-wrap"><a href="https://graph.baidu.com/pcpage/similar?image=http%3A%2F%2Fmms1.baidu.com%2Fit%2Fu%3D1%26fm%3D253&amp;session_id=x" class="general-imgcol-item"><img src="http://mms1.baidu.com/it/u=1&amp;fm=253"></a></div>`);
+    expect(similar).toHaveLength(1);
+    expect(similar[0].source).toBe("http://mms1.baidu.com/it/u=1&fm=253");
+    expect(similar[0].thumbnail).toBe("http://mms1.baidu.com/it/u=1&fm=253");
+    expect(similar[0].score).toBeNull();
+  });
+
+  it("baidu 引擎：经 bsk startSession → open → cooperate sync → upload → get-html → stopSession", async () => {
+    const calls: string[][] = [];
+    const bskCli = {
+      startSession: async () => "sess1",
+      stopSession: async (id: string) => { calls.push(["stop", id]); },
+      run: async (args: string[]) => {
+        calls.push(args);
+        if (args[0] === "open") return { ok: true };
+        if (args[0] === "cooperate") return { context_id: "ctx-1" };
+        if (args[0] === "upload") return { file_names: ["t.png"] };
+        if (args[0] === "get-html") return { html: `<script>window.cardData =[{"cardName":"product","tplData":{"list":[{"desc":"A","buyurl":"https://item.jd.com/2.html","imgurl":"https://t.test/2.jpg"}]}}];</script><div class="graph-result-card"></div>` };
+        return null;
+      },
+    } as never;
+    const outcome = await baiduSearch({
+      image: { bytes: Buffer.from([1, 2, 3]), mime: "image/png", filename: "t.png", size: 3, sha256: "x" },
+      bskCli,
+      timeoutMs: 10000,
+    });
+    expect(outcome.results).toHaveLength(1);
+    expect(outcome.results[0].title).toBe("A");
+    expect(calls.some((c) => c[0] === "cooperate" && c.includes("sync"))).toBe(true);
+    const upload = calls.find((c) => c[0] === "upload");
+    expect(upload).toBeTruthy();
+    expect(upload).toEqual(expect.arrayContaining(["--context", "ctx-1", "--selector", "input[type=file]", "--file"]));
+    expect(calls.some((c) => c[0] === "stop" && c[1] === "sess1")).toBe(true);
   });
 
   it("图搜合并与可信度判断", () => {

@@ -8,6 +8,7 @@
 
 import type { BrowserConfig } from "./config.js";
 import type { BskAdapter } from "./bsk-adapter.js";
+import type { BskCli } from "./fetch/browser.js";
 import { createScreenshotSink, type ScreenshotRecord } from "./screenshots.js";
 import { runBrowserTask, type LoopResult } from "./loop.js";
 import { runImageSearch, candidatesToImages } from "./image/runner.js";
@@ -16,6 +17,8 @@ export interface BrowserTaskToolDeps {
   getConfig: () => BrowserConfig;
   decision: ReturnType<typeof import("./decision-client.js").createDecisionClient> | null;
   bsk: BskAdapter;
+  /** 经 bsk CLI 的图搜引擎（baidu 识图上传）需要；缺省时该引擎报失败。 */
+  bskCli?: BskCli;
   logger?: { warn?: (msg: string) => void; error?: (msg: string) => void };
   /** DSH 宿主 ctx（图搜 SauceNAO Key 等走其 credentials 服务，不落日志）。 */
   ctx?: unknown;
@@ -347,6 +350,7 @@ export function browserTaskTool(deps: BrowserTaskToolDeps) {
               at: Array.isArray(a.at) ? (a.at as number[]) : undefined,
               config,
               ctx: deps.ctx,
+              bskCli: deps.bskCli,
               signal: exec?.signal,
             });
             const images = candidatesToImages(outcome.rounds);

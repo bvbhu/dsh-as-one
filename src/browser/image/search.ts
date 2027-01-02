@@ -8,13 +8,15 @@ import { ENGINE_MAP } from "./config.js";
 import { describeError, withRetry } from "../http.js";
 import type { NormalizedImage } from "./input.js";
 import * as ascii2d from "./engines/ascii2d.js";
+import * as baidu from "./engines/baidu.js";
 import * as iqdb from "./engines/iqdb.js";
 import * as saucenao from "./engines/saucenao.js";
 import * as tracemoe from "./engines/tracemoe.js";
 import { engines as urlEngines } from "./engines/urlengines.js";
 import type { ImageCandidate } from "./engines/saucenao.js";
+import type { BskCli } from "../fetch/browser.js";
 
-const BYTES_ENGINES: Record<string, { search: (args: { image: NormalizedImage; apiKey?: string; timeoutMs?: number; proxyUrl?: string; signal?: AbortSignal }) => Promise<{ results: ImageCandidate[]; note?: string }> }> = { saucenao, iqdb, tracemoe, ascii2d };
+const BYTES_ENGINES: Record<string, { search: (args: { image: NormalizedImage; apiKey?: string; timeoutMs?: number; proxyUrl?: string; bskCli?: BskCli; signal?: AbortSignal }) => Promise<{ results: ImageCandidate[]; note?: string }> }> = { saucenao, iqdb, tracemoe, ascii2d, baidu };
 
 export const UPLOAD_ENGINES = Object.keys(BYTES_ENGINES);
 export const URL_ENGINES = Object.keys(urlEngines);
@@ -151,11 +153,13 @@ export interface ImageRoundResult {
   handoffs: Array<{ engine: string; url: string }>;
 }
 
-export async function runSearch({ image, engines, settings, apiKey, useCache = true, signal, root }: {
+export async function runSearch({ image, engines, settings, apiKey, bskCli, useCache = true, signal, root }: {
   image: NormalizedImage;
   engines: string[];
   settings: ImageSearchSettings;
   apiKey?: string;
+  /** 仅经 bsk 浏览器的引擎（baidu）需要；缺省时该引擎报失败、其他引擎照常。 */
+  bskCli?: BskCli;
   useCache?: boolean;
   signal?: AbortSignal;
   root?: string;
@@ -191,7 +195,7 @@ export async function runSearch({ image, engines, settings, apiKey, useCache = t
     try {
       const outcome = await withRetry(() => engine.needs === "url"
         ? engine.search({ imageUrl: image.sourceUrl, timeoutMs: settings.timeoutMs, proxyUrl: settings.proxyUrl, signal })
-        : engine.search({ image, apiKey, timeoutMs: settings.timeoutMs, proxyUrl: settings.proxyUrl, signal }));
+        : engine.search({ image, apiKey, bskCli, timeoutMs: settings.timeoutMs, proxyUrl: settings.proxyUrl, signal }));
       const items = normalizeCandidates(engineId, Array.isArray(outcome?.results) ? outcome.results : [], maxResults);
       const report: Record<string, unknown> = { id: engineId, status: items.length > 0 ? "ok" : "empty", count: items.length, ms: Date.now() - started };
       if (outcome?.note) report.note = String(outcome.note);

@@ -1048,7 +1048,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
   {
     // 2027-01-01：图搜引擎同样改复选框组（Key 归 DSH 凭据中心，页面不回显）。
     key: "browser.imageEngines",
-    def: '["saucenao","iqdb","tracemoe"]',
+    def: '["saucenao","iqdb","tracemoe","baidu"]',
     kind: "checks",
     label: "图搜引擎",
     section: "browser",
@@ -1059,6 +1059,7 @@ export const SETTING_FIELDS: SettingFieldSpec[] = [
       { value: "ascii2d", label: "ascii2d" },
       { value: "yandex", label: "Yandex" },
       { value: "lens", label: "Google Lens" },
+      { value: "baidu", label: "百度识图（bsk 浏览器）" },
     ],
     help: "勾选的图搜引擎参与以图搜图；API Key 在 DSH 凭据中心配置（页面不回显）。",
   },

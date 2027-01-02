@@ -8,6 +8,7 @@ import { normalizeImage } from "./input.js";
 import { cropTop, extractFrames, resolveFfmpeg } from "./ffmpeg.js";
 import { resolveKey } from "../dsh-credentials.js";
 import type { BrowserConfig } from "../config.js";
+import type { BskCli } from "../fetch/browser.js";
 
 export interface ImageSearchOutcome {
   rounds: Array<ImageRoundResult & { at: number | null }>;
@@ -17,13 +18,15 @@ export interface ImageSearchOutcome {
   image: Record<string, unknown>;
 }
 
-export async function runImageSearch({ image, video, at, engines, config, ctx, signal }: {
+export async function runImageSearch({ image, video, at, engines, config, ctx, bskCli, signal }: {
   image?: string;
   video?: string;
   at?: number[];
   engines?: string[];
   config: BrowserConfig;
   ctx?: unknown;
+  /** 百度识图（经 bsk 浏览器上传）需要。 */
+  bskCli?: BskCli;
   signal?: AbortSignal;
 }): Promise<ImageSearchOutcome> {
   const settings = {
@@ -48,7 +51,7 @@ export async function runImageSearch({ image, video, at, engines, config, ctx, s
     const rounds: Array<ImageRoundResult & { at: number | null }> = [];
     for (const frame of frames) {
       const normalized = await normalizeImage(`data:image/jpeg;base64,${frame.bytes.toString("base64")}`);
-      const round = await runSearch({ image: normalized, engines: requested, settings, apiKey, useCache, signal, root });
+      const round = await runSearch({ image: normalized, engines: requested, settings, apiKey, bskCli, useCache, signal, root });
       rounds.push({ at: frame.at, ...round });
     }
     return {
@@ -73,7 +76,7 @@ export async function runImageSearch({ image, video, at, engines, config, ctx, s
       }
     }
   }
-  const round = await runSearch({ image: normalized, engines: requested, settings, apiKey, useCache, signal, root });
+  const round = await runSearch({ image: normalized, engines: requested, settings, apiKey, bskCli, useCache, signal, root });
   return {
     rounds: [{ at: null, ...round }],
     reliable: round.reliable,

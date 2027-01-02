@@ -172,6 +172,7 @@ export function apply(ctx: Context): void {
           getConfig,
           decision,
           bsk,
+          bskCli,
           logger,
           ctx: host,
           dataDir: runtime.dataDir,
@@ -191,7 +192,7 @@ export function apply(ctx: Context): void {
   host.inject(["web"], (sctx) => {
     sctx.effect(() => {
       const disposers: Array<() => void> = [];
-      const imageSearch = createImageSearch({ getConfig, ctx: host, logger });
+      const imageSearch = createImageSearch({ getConfig, ctx: host, bskCli, logger });
       const searchProvider = createSearchProvider({ getConfig, pool, imageSearch, logger });
       const fetchProvider = createFetchProvider({ getConfig, pageFetcher, logger });
       try {

@@ -215,7 +215,7 @@ export const DEFAULT_CONFIG: BrowserConfig = {
   takeoverFetch: true,
   browserRouting: { enabled: true, reuseOpenTab: true, fallbackOnHttpFailure: true, minChars: 400, browserWaitMs: 1500 },
   maxCharsPerPage: 200000,
-  imageEngines: ["saucenao", "iqdb", "tracemoe"],
+  imageEngines: ["saucenao", "iqdb", "tracemoe", "baidu"],
   imageMaxResults: 5,
   imageTimeoutMs: 45000,
   imageMinConfidence: 60,
@@ -336,7 +336,7 @@ export function readBrowserConfig(getSetting: (key: string) => string | null): B
     screenshotsRaw === "final" || screenshotsRaw === "every" || screenshotsRaw === "none" ? screenshotsRaw : "final";
   const strategy = decisionStrategyOf(g(K.decisionStrategy));
   const { SEARCH_ENGINE_IDS } = engineIds();
-  const IMAGE_ENGINE_IDS = ["saucenao", "iqdb", "tracemoe", "ascii2d", "yandex", "lens"] as const;
+  const IMAGE_ENGINE_IDS = ["saucenao", "iqdb", "tracemoe", "ascii2d", "yandex", "lens", "baidu"] as const;
   return {
     decision: {
       provider: str(g(K.decisionProvider), presetDefault.provider),

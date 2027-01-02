@@ -23,6 +23,7 @@ import { sha256, sniffMime, normalizeImage, MAX_IMAGE_BYTES, type NormalizedImag
 import { runSearch, type ImageRoundResult } from "./search.js";
 import type { BrowserConfig } from "../config.js";
 import type { MergedCandidate } from "./search.js";
+import type { BskCli } from "../fetch/browser.js";
 
 export interface WebSearchImageRegion {
   readonly xMin: number;
@@ -279,10 +280,11 @@ function rankByQuery(sources: WebImageSearchSource[], query?: string): WebImageS
 }
 
 /** 图搜编排：把 DSH 的 query image（url/bytes + region）喂给现有引擎池。 */
-export async function searchReverseImage({ request, getConfig, ctx, signal }: {
+export async function searchReverseImage({ request, getConfig, ctx, bskCli, signal }: {
   request: WebImageSearchRequest;
   getConfig: () => BrowserConfig;
   ctx?: unknown;
+  bskCli?: BskCli;
   signal?: AbortSignal;
 }): Promise<WebImageSearchSource[]> {
   const image = request.image;
@@ -330,6 +332,7 @@ export async function searchReverseImage({ request, getConfig, ctx, signal }: {
       proxyUrl: config.proxyUrl,
     },
     apiKey,
+    bskCli,
     signal,
     root: config.root,
   });
@@ -337,9 +340,10 @@ export async function searchReverseImage({ request, getConfig, ctx, signal }: {
 }
 
 /** 供 `createSearchProvider` 注入的 searchImages 能力。 */
-export function createImageSearch({ getConfig, ctx, logger }: {
+export function createImageSearch({ getConfig, ctx, bskCli, logger }: {
   getConfig: () => BrowserConfig;
   ctx?: unknown;
+  bskCli?: BskCli;
   logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
 }) {
   return {
@@ -348,7 +352,7 @@ export function createImageSearch({ getConfig, ctx, logger }: {
       const query = String(request?.query || "").trim();
       let sources: WebImageSearchSource[];
       if (request?.image) {
-        sources = await searchReverseImage({ request, getConfig, ctx, signal });
+        sources = await searchReverseImage({ request, getConfig, ctx, bskCli, signal });
       } else if (query) {
         sources = await searchTextToImage({ query, maxResults, timeoutMs: getConfig().engineTimeoutMs, proxyUrl: getConfig().proxyUrl, signal, logger });
       } else {
