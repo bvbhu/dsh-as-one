@@ -28,7 +28,7 @@ const ROWS = [
   "core-row.ts",
   "external-usage-row.ts",
   "bot-dsh-row.ts",
-  "bot-mhy-row.ts",
+  "bot-yunzai-row.ts",
   "decision-model-row.ts",
 ] as const;
 

@@ -84,10 +84,10 @@ export function apply(ctx: Context, _config: Record<string, unknown> = {}): void
   // 入口**常驻不可关** —— 侧栏面板隐藏时,设置仍从插件页可达。行的 patch id
   // 必须与 key 里的行 id 一致;行(或整个 bundle)关闭时入口随宿主消失
   // (README:「a bundle that is off shows no configure control」)。
-  // 2026-12-17 用户定案：external-port 行已并入 as-one-gateway，行配置入口随之
+  // 2026-12-17 用户定案：external-port 行已并入 as-one-router，行配置入口随之
   // 取消（网关端口 settings 页仍可从主面板设置修改）。
   for (const [rowId, component] of [
-    ["as-one-bot-mhy", BotMhyRowConfig],
+    ["as-one-bot-yunzai", BotMhyRowConfig],
   ] as const) {
     ctx.effect(() =>
       ctx.slots.inject("plugins.row.config", () =>

@@ -53,7 +53,7 @@ const LIB_DIR = join(root, "lib");
  * `lib/` 的产物基线:2026-12-06 实测 78 个;2026-12-13 bot 四行合一后
  * esbuild splitting 产出的共享 chunk 变少,clean build 实测 64 个;
  * 2026-12-18 合并 external-port 行进网关 + 清理 6 个 channel-* 行后,
- * 行入口只剩 5 个(index/core/external-usage/bot-dsh/bot-mhy),clean build 实测 48 个。
+ * 行入口只剩 5 个(index/core/external-usage/bot-dsh/bot-yunzai),clean build 实测 48 个。
  * 2026-12-20 六个自带 magpie 插件迁出（不再 bundle 进 lib/）,clean build 实测 38 个。
  * 这条检查要拦的是「build 中途失败只剩 4 个」的事故形态,不是卡正常增删;
  * 下限留 32（实测 38 - 6 的安全余量）,仍远高于 4,且缺 client.js/.map 会另外直接报错。

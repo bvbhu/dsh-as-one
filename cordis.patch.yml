@@ -1,19 +1,22 @@
 - insert:
     - id: as-one-core
       name: '@bvbhu/as-one/core'
-    - id: as-one-gateway
-      name: '@bvbhu/as-one'
+    # 2027-01-02 用户定案：网关行更名 router（id as-one-gateway → as-one-router，
+    # name @bvbhu/as-one → @bvbhu/as-one/router）；面板显示名与说明同步。
+    - id: as-one-router
+      name: '@bvbhu/as-one/router'
     - id: as-one-external-usage
       name: '@bvbhu/as-one/external-usage'
-    # bot 组（用户 2026-12-13 定案：「bot 只分 bot-mhy 和 bot-dsh」走法③）：
+    # bot 组（用户 2026-12-13 定案：「bot 只分 bot-mhy 和 bot-dsh」走法③；
+    # 2027-01-02 用户定案把 bot-mhy 行更名为 bot-yunzai，id as-one-bot-yunzai）：
     # 原 channel/chat/notify/persona 四行合并为全局唯一的 bot-dsh 行，
     # 并吸收 bot-session-tools 的回复桥接职责。bot-dsh 必须在 bot-mhy 之前
     # （mhy inject asOneBotChannel），且绝不能同时挂进某个 preset 的 plugins，
     # 否则会开出第二条 QQ 网关 WS → 入站消息处理两遍。
     - id: as-one-bot-dsh
       name: '@bvbhu/as-one/bot-dsh'
-    - id: as-one-bot-mhy
-      name: '@bvbhu/as-one/bot-mhy'
+    - id: as-one-bot-yunzai
+      name: '@bvbhu/as-one/bot-yunzai'
     # 2026-12-31 用户定案：browser_task 原生 TS 子组件行（决策模型 = System One
     # 兼容供应商 provider，Key 走 as-one credential 表，不进聊天选路）。
     # 2026-12-31 改名：行 id as-one-browser → as-one-decision-model，
@@ -22,7 +25,7 @@
       name: '@bvbhu/as-one/decision-model'
     # 2026-12-17 用户定案「把 port 子组件合并进网关」「channel 系列转成 magpie
     # 插件后清理遗留 channel」：原 as-one-external-port 行已并入 as-one-gateway
-    # （网关行 apply 时自起 4000 固定端口），原六个 as-one-channel-* 行已删除
+    # （router 行 apply 时自起 4000 固定端口），原六个 as-one-channel-* 行已删除
     # （渠道由内置 magpie 插件驱动，不再有独立 DSH 子组件行）。
     # bot-session-tools 行已彻底删除（2026-12-14 用户定案）。
     # ⚠️ 现在 bot-dsh 是**全局唯一**的 bot 行，绝不能再塞进任何 preset 的 plugins 列表

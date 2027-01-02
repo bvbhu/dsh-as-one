@@ -11,18 +11,20 @@
       "default": "./lib/index.js"
     },
     "./core": "./lib/core.js",
+    "./router": "./lib/index.js",
     "./external-usage": "./lib/external-usage.js",
     "./bot-dsh": "./lib/bot-dsh.js",
-    "./bot-mhy": "./lib/bot-mhy.js",
+    "./bot-yunzai": "./lib/bot-yunzai.js",
     "./decision-model": "./lib/decision-model.js",
     "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",
+    "./router/locale/*.json": "./locale/router/*.json",
     "./core/locale/*.json": "./locale/core/*.json",
     "./external-usage/locale/*.json": "./locale/external-usage/*.json",
     "./bot-dsh/locale/*.json": "./locale/bot-dsh/*.json",
-    "./bot-mhy/locale/*.json": "./locale/bot-mhy/*.json",
+    "./bot-yunzai/locale/*.json": "./locale/bot-yunzai/*.json",
     "./decision-model/locale/*.json": "./locale/decision-model/*.json"
   },
   "files": [

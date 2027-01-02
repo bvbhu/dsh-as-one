@@ -13,7 +13,7 @@
 import { describe, expect, it } from "vitest";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { defaultYunzaiDir } from "./bot-mhy-row.js";
+import { defaultYunzaiDir } from "./bot-yunzai-row.js";
 
 describe("defaultYunzaiDir", () => {
   it("未设 AS_ONE_HOME → <homedir>/.as-one/runtimes/yunzai/app", () => {

@@ -23,7 +23,7 @@ import {
   type SigninDeps,
   type SigninKind,
   type SignResultFile,
-} from "./bot-mhy-row.js";
+} from "./bot-yunzai-row.js";
 
 const SHANGHAI_OFFSET_MS = 8 * 60 * 60 * 1000;
 

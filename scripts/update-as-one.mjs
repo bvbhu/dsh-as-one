@@ -407,8 +407,8 @@ function replaceInstalled() {
  * ------------------------------------------------------------------ */
 
 const HOST_ENTRIES = [
-  "index.js", "core.js", "external-usage.js",
-  "bot-dsh.js", "bot-mhy.js", "decision-model.js",
+  "index.js", "router.js", "core.js", "external-usage.js",
+  "bot-dsh.js", "bot-yunzai.js", "decision-model.js",
 ];
 
 async function importSelfCheck() {

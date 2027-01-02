@@ -5,7 +5,7 @@
 //   src/core-row.ts       → lib/core.js        (core service row, @bvbhu/as-one/core)
 //   src/external-usage-row.ts → lib/external-usage.js (external usage row)
 //   src/bot-dsh-row.ts       → lib/bot-dsh.js      (bot 四行合一：channel/chat/notify/persona + 桥接)
-//   src/bot-mhy-row.ts       → lib/bot-mhy.js      (Yunzai host row)
+//   src/bot-yunzai-row.ts    → lib/bot-yunzai.js   (Yunzai host row)
 //   已删除（2026-12-17 用户定案）：external-port 行并入网关行；六个 channel-*-row 随
 //   channel 系列转 magpie 插件清理。
 //
@@ -58,7 +58,7 @@ const entries = [
   { entry: "src/core-row.ts", out: "core.js" },
   { entry: "src/external-usage-row.ts", out: "external-usage.js" },
   { entry: "src/bot-dsh-row.ts", out: "bot-dsh.js" },
-  { entry: "src/bot-mhy-row.ts", out: "bot-mhy.js" },
+  { entry: "src/bot-yunzai-row.ts", out: "bot-yunzai.js" },
   // 2026-12-31 用户定案：browser_task 原生 TS 子组件行（System One 决策模型 + bsk）。
   // 行名/产物名 2026-12-31 改为 decision-model（工具名仍是 browser_task）。
   { entry: "src/decision-model-row.ts", out: "decision-model.js" },
@@ -118,6 +118,11 @@ const sizes = entries
   .map((e) => `${e.out} (${(existsSync(join(libDir, e.out)) ? readFileSync(join(libDir, e.out)).length : 0)} bytes)`)
   .join(", ");
 console.log(`bundled host rows → lib/ [${sizes}] (+ shared chunks)`);
+
+// 2027-01-02 用户定案：网关行导出名改为 `@bvbhu/as-one/router`，但包根 `main`
+// 与 `./` 仍需 lib/index.js（同一个实现）。写一个薄转发，避免同体两份产物：
+// DSH 按 `name` 导出与 apply/inject 取模块命名空间，`export *` 已足够。
+writeFileSync(join(libDir, "router.js"), 'export * from "./index.js";\n', "utf8");
 
 // 6 个自带 magpie 插件（trae/sensenova/workbuddy/minimax/codearts/astudio）
 // 已于 2026-12-20 迁出到独立目录 ~/.as-one/plugins/magpie-<name>/，不再随本体

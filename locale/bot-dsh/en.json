@@ -1,5 +1,5 @@
 {
   "meta": {
-    "description": "Primary QQ official bot row: gateway WebSocket messaging, binding-based session delivery, completion notifications, legacy persona support, and the model-reply channel bridge."
+    "description": "QQ official bot: DSH notifications and message forwarding."
   }
 }

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { starRailSigned, summarizeSignin } from "../src/bot-mhy-row.js";
+import { starRailSigned, summarizeSignin } from "../src/bot-yunzai-row.js";
 
 /** 2026-11-28 00:04 真实失败形状：崩坏3「签到功能维护中」把整条拉成 failed，
  *  但星穹铁道两通行证均已「已签到」。 */

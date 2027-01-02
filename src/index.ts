@@ -1,5 +1,6 @@
 /**
- * 网关核心行 —— bundle 拆分后的根入口（`@bvbhu/as-one`，patch id 保持 `as-one-gateway`）。
+ * 网关核心行 —— bundle 拆分后的根入口（`@bvbhu/as-one/router`，patch id
+ * `as-one-router`；2027-01-02 用户定案由 as-one-gateway / @bvbhu/as-one 更名）。
  *
  * 单包多 patch 行拆分（用户 D1 决策：网关核心不拆，拆「子代理相关 / 对外端口 /
  * 外部用量」+ 公共服务层）。本行只做网关核心：面板路由 + LLM adapter（嵌进 DSH
@@ -52,7 +53,7 @@ import { applyCompaction } from "./components/compaction/index.js";
 import { createCapacityView } from "./components/capacity.js";
 import { startGatewayPortServer } from "./gateway-port-server.js";
 
-export const name = "@bvbhu/as-one";
+export const name = "@bvbhu/as-one/router";
 export const inject = ["webServer", "asOneCore"];
 
 /**

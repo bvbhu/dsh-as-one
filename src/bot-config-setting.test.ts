@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { resolveQqbotCredential } from "./bot-dsh-row.js";
-import { resolveConfig as resolveMhyConfig } from "./bot-mhy-row.js";
+import { resolveConfig as resolveMhyConfig } from "./bot-yunzai-row.js";
 
 /** 假 bot_setting 表：key → v，get 返回 {v} 与真实 repo 同形。 */
 function fakeBotSetting(rows: Record<string, string> = {}) {

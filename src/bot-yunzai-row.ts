@@ -1,7 +1,8 @@
 /**
- * bot-mhy 行 —— Yunzai supervisor 托管 + 米游社签到通知。
+ * bot-yunzai 行 —— Yunzai supervisor 托管 + 米游社签到通知。
  *
- * patch 行 `@bvbhu/as-one/bot-mhy`。只装两件事（与 chat/assistant/notify
+ * patch 行 `@bvbhu/as-one/bot-yunzai`（2027-01-02 用户定案由 bot-mhy 更名）。
+ * 只装两件事（与 chat/assistant/notify
  * 零服务引用，完全隔离）：
  *
  * 1. **Yunzai supervisor**：spawn `node app.js`（cwd = app 目录，trss-yunzai
@@ -72,7 +73,7 @@ import { OWNER_OPENID_SETTING_KEY } from "./bot-notify-binding.js";
 import { buildSigninAccounts, formatSigninNotice, signinOverallOk } from "./bot-signin-notice.js";
 import { resolveChatWorkspace } from "./bot-chat-workspace.js";
 
-export const name = "@bvbhu/as-one/bot-mhy";
+export const name = "@bvbhu/as-one/bot-yunzai";
 // inject 保持不动（用户 m00224 纠正：autoStart 报错是 Config schema 形状问题，
 // 删 schema 即解决；asOneMhySettings 已随 volatile Config 一并删除）。
 export const inject = ["asOneBotChannel", "asOneCore"];
@@ -1230,6 +1231,6 @@ export function apply(ctx: Context): void {
         yunzai.stop();
       };
     },
-    "@bvbhu/as-one/bot-mhy: yunzai supervisor + daily signin",
+    "@bvbhu/as-one/bot-yunzai: yunzai supervisor + daily signin",
   );
 }
